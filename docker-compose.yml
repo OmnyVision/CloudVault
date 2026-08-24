@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cloud_voult
+      POSTGRES_PASSWORD: mXEXD
+      POSTGRES_DB: cloud_voult
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloud_voult -d cloud_voult"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  cloudvault:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      APP_PG_DSN: "postgresql+asyncpg://cloud_voult:mXEXD@postgres:5432/cloud_voult"
+      APP_SECRET_KEY: "your-secret-key-here-change-in-production"
+      APP_ALGORITHM: "HS256"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./app:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  postgres_data:
