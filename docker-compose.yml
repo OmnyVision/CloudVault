@@ -23,6 +23,10 @@ services:
       APP_PG_DSN: "postgresql+asyncpg://cloud_voult:mXEXD@postgres:5432/cloud_voult"
       APP_SECRET_KEY: "your-secret-key-here-change-in-production"
       APP_ALGORITHM: "HS256"
+      APP_ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      # APP_ROOT_TOKEN: "optional-pre-seeded-root-token"
+      # APP_AUTO_UNSEAL: "true"
+      # APP_MASTER_KEY: "base64-fernet-key"
     depends_on:
       postgres:
         condition: service_healthy

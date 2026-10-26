@@ -1,16 +1,17 @@
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_logic.audit import AuditService
 from app.business_logic.encryption import SecretEncryption
 from app.business_logic.policies import PolicyService
-from app.repositories.entities.tables import Secret, SecretVersion, User
+from app.models.identity import Identity
+from app.repositories.entities.tables import Secret, SecretVersion
 
 
 class SecretService:
-    """Service for managing encrypted secrets with versioning and policy enforcement."""
+    """KV v2 secret engine: versioned, encrypted, global-by-path secrets."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -18,183 +19,204 @@ class SecretService:
         self._policy_service = PolicyService(session)
         self._audit_service = AuditService(session)
 
-    async def create_secret(
+    async def _require_permission(
+        self, identity: Identity, path: str, action: str
+    ) -> None:
+        if not await self._policy_service.check_permission(identity, path, action):
+            await self._audit_service.log(
+                identity, "permission_denied", path, status_code=403
+            )
+            msg = f"Identity {identity.subject} does not have {action} permission for {path}"
+            raise PermissionError(msg)
+
+    async def write_secret(
         self,
         path: str,
         data: dict,
-        user: User,
+        identity: Identity,
         ttl: int | None = None,
-    ) -> Secret:
-        """Create or update a secret at the given path."""
-        if not await self._policy_service.check_permission(user.id, path, "write"):
-            msg = f"User {user.id} does not have write permission for {path}"
-            raise PermissionError(msg)
+    ) -> tuple[Secret, int]:
+        """Create or update a secret, creating a new version."""
+        policy_path = f"secret/data/{path}"
+        await self._require_permission(identity, policy_path, "write")
 
         encrypted = self._encryption.encrypt(data)
-        expires_at = None
-        if ttl:
-            expires_at = datetime.utcnow() + timedelta(seconds=ttl)
+        expires_at = datetime.utcnow() + timedelta(seconds=ttl) if ttl else None
 
-        result = await self._session.execute(
-            select(Secret).where(Secret.path == path, Secret.owner_id == user.id),
-        )
+        result = await self._session.execute(select(Secret).where(Secret.path == path))
         secret = result.scalar_one_or_none()
 
         if secret:
-            # Count existing versions via query instead of relationship access
-            count_result = await self._session.execute(
-                select(func.count(SecretVersion.id)).where(SecretVersion.secret_id == secret.id),
+            version = (secret.current_version or 0) + 1
+            self._session.add(
+                SecretVersion(
+                    secret_id=secret.id, version=version, encrypted_value=encrypted
+                ),
             )
-            version = (count_result.scalar_one() or 0) + 1
-
-            secret_version = SecretVersion(
-                secret_id=secret.id,
-                version=version,
-                encrypted_value=secret.encrypted_value,
-            )
-            self._session.add(secret_version)
-
-            secret.encrypted_value = encrypted
+            secret.current_version = version
             secret.updated_at = datetime.utcnow()
             secret.expires_at = expires_at
+            secret.is_deleted = False
             action = "secret_update"
         else:
+            version = 1
             secret = Secret(
                 path=path,
-                encrypted_value=encrypted,
-                owner_id=user.id,
+                current_version=version,
                 expires_at=expires_at,
+                is_deleted=False,
             )
             self._session.add(secret)
+            await self._session.flush()
+            self._session.add(
+                SecretVersion(
+                    secret_id=secret.id, version=version, encrypted_value=encrypted
+                ),
+            )
             action = "secret_create"
 
         await self._session.commit()
         await self._session.refresh(secret)
 
-        await self._audit_service.log(
-            user_id=user.id,
-            action=action,
-            path=path,
-        )
+        await self._audit_service.log(identity, action, policy_path, status_code=201)
+        return secret, version
 
-        return secret
-
-    async def get_secret_info(self, path: str) -> Secret | None:
-        """Fetch a secret by path without decrypting."""
-        result = await self._session.execute(
-            select(Secret).where(Secret.path == path),
-        )
-        return result.scalar_one_or_none()
-
-    async def get_secret(
+    async def read_secret(
         self,
         path: str,
-        user: User,
+        identity: Identity,
         version: int | None = None,
     ) -> dict:
-        """Retrieve and decrypt a secret."""
-        if not await self._policy_service.check_permission(user.id, path, "read"):
-            msg = f"User {user.id} does not have read permission for {path}"
-            raise PermissionError(msg)
+        """Read and decrypt a secret (latest or specific version)."""
+        policy_path = f"secret/data/{path}"
+        await self._require_permission(identity, policy_path, "read")
 
-        if version is not None:
-            result = await self._session.execute(
-                select(SecretVersion)
-                .join(Secret)
-                .where(Secret.path == path)
-                .where(SecretVersion.version == version),
-            )
-            secret_version = result.scalar_one_or_none()
-            if not secret_version:
-                msg = f"Version {version} not found for {path}"
-                raise ValueError(msg)
-            encrypted_value = secret_version.encrypted_value
-        else:
-            result = await self._session.execute(
-                select(Secret).where(Secret.path == path),
-            )
-            secret = result.scalar_one_or_none()
-            if not secret:
-                msg = f"Secret not found: {path}"
-                raise ValueError(msg)
-            if secret.expires_at and secret.expires_at < datetime.utcnow():
-                msg = f"Secret expired: {path}"
-                raise ValueError(msg)
-            encrypted_value = secret.encrypted_value
-
-        await self._audit_service.log(
-            user_id=user.id,
-            action="secret_read",
-            path=path,
-        )
-
-        return self._encryption.decrypt(encrypted_value)
-
-    async def delete_secret(self, path: str, user: User) -> None:
-        """Delete a secret and all its versions."""
-        if not await self._policy_service.check_permission(user.id, path, "delete"):
-            msg = f"User {user.id} does not have delete permission for {path}"
-            raise PermissionError(msg)
-
-        result = await self._session.execute(
-            select(Secret).where(Secret.path == path),
-        )
+        result = await self._session.execute(select(Secret).where(Secret.path == path))
         secret = result.scalar_one_or_none()
         if not secret:
             msg = f"Secret not found: {path}"
             raise ValueError(msg)
 
-        await self._session.delete(secret)
+        target_version = version if version is not None else secret.current_version
+        result = await self._session.execute(
+            select(SecretVersion).where(
+                SecretVersion.secret_id == secret.id,
+                SecretVersion.version == target_version,
+            ),
+        )
+        secret_version = result.scalar_one_or_none()
+        if not secret_version:
+            msg = f"Version {target_version} not found for {path}"
+            raise ValueError(msg)
+        if secret_version.deleted_at is not None:
+            msg = f"Secret deleted: {path}"
+            raise ValueError(msg)
+
+        data = self._encryption.decrypt(secret_version.encrypted_value)
+        await self._audit_service.log(
+            identity, "secret_read", policy_path, status_code=200
+        )
+
+        return {
+            "data": data,
+            "metadata": {
+                "path": path,
+                "version": target_version,
+                "created_at": secret_version.created_at,
+                "deleted": False,
+            },
+        }
+
+    async def delete_secret(self, path: str, identity: Identity) -> None:
+        """Soft-delete the current version of a secret."""
+        policy_path = f"secret/data/{path}"
+        await self._require_permission(identity, policy_path, "delete")
+
+        result = await self._session.execute(select(Secret).where(Secret.path == path))
+        secret = result.scalar_one_or_none()
+        if not secret:
+            msg = f"Secret not found: {path}"
+            raise ValueError(msg)
+
+        result = await self._session.execute(
+            select(SecretVersion).where(
+                SecretVersion.secret_id == secret.id,
+                SecretVersion.version == secret.current_version,
+            ),
+        )
+        secret_version = result.scalar_one_or_none()
+        if secret_version and secret_version.deleted_at is None:
+            secret_version.deleted_at = datetime.utcnow()
+        secret.is_deleted = True
         await self._session.commit()
 
         await self._audit_service.log(
-            user_id=user.id,
-            action="secret_delete",
-            path=path,
+            identity, "secret_delete", policy_path, status_code=204
         )
 
-    async def list_secrets(
+    async def undelete_secret(
         self,
-        prefix: str,
-        user: User,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> tuple[list[Secret], int]:
-        """List secrets matching a prefix with pagination."""
-        count_result = await self._session.execute(
-            select(func.count(Secret.id)).where(Secret.path.like(f"{prefix}%")),
-        )
-        total = count_result.scalar_one()
+        path: str,
+        identity: Identity,
+        version: int | None = None,
+    ) -> None:
+        """Restore a soft-deleted secret version."""
+        policy_path = f"secret/data/{path}"
+        await self._require_permission(identity, policy_path, "delete")
 
+        result = await self._session.execute(select(Secret).where(Secret.path == path))
+        secret = result.scalar_one_or_none()
+        if not secret:
+            msg = f"Secret not found: {path}"
+            raise ValueError(msg)
+
+        target_version = version if version is not None else secret.current_version
         result = await self._session.execute(
-            select(Secret)
-            .where(Secret.path.like(f"{prefix}%"))
-            .order_by(Secret.path)
-            .limit(limit)
-            .offset(offset),
+            select(SecretVersion).where(
+                SecretVersion.secret_id == secret.id,
+                SecretVersion.version == target_version,
+            ),
         )
-        secrets = list(result.scalars().all())
+        secret_version = result.scalar_one_or_none()
+        if not secret_version:
+            msg = f"Version {target_version} not found for {path}"
+            raise ValueError(msg)
 
-        # Filter by permission
-        filtered = []
-        for secret in secrets:
-            if await self._policy_service.check_permission(user.id, secret.path, "read"):
-                filtered.append(secret)
+        secret_version.deleted_at = None
+        if target_version == secret.current_version:
+            secret.is_deleted = False
+        await self._session.commit()
 
         await self._audit_service.log(
-            user_id=user.id,
-            action="secret_list",
-            path=prefix,
+            identity, "secret_undelete", policy_path, status_code=200
         )
 
-        return filtered, total
+    async def list_secrets(self, prefix: str, identity: Identity) -> list[str]:
+        """List immediate child keys under a prefix (no values)."""
+        policy_path = f"secret/metadata/{prefix}"
+        await self._require_permission(identity, policy_path, "list")
 
-    def mask_secret(self, data: dict) -> dict:
-        """Mask sensitive values in a secret dictionary."""
-        masked = {}
-        for key, value in data.items():
-            if isinstance(value, str) and len(value) > 4:
-                masked[key] = value[:2] + "***" + value[-2:]
-            else:
-                masked[key] = "***"
-        return masked
+        normalized = prefix.rstrip("/")
+        result = await self._session.execute(
+            select(Secret).where(
+                Secret.path.like(f"{normalized}%"), Secret.is_deleted.is_(False)
+            ),
+        )
+        secrets = result.scalars().all()
+
+        keys: set[str] = set()
+        for secret in secrets:
+            rest = (
+                secret.path[len(normalized) :]
+                if secret.path.startswith(normalized)
+                else secret.path
+            )
+            rest = rest.lstrip("/")
+            if not rest:
+                continue
+            keys.add(rest.split("/")[0])
+
+        await self._audit_service.log(
+            identity, "secret_list", policy_path, status_code=200
+        )
+        return sorted(keys)

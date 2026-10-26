@@ -1,6 +1,17 @@
-from sqlalchemy import Column, Integer, String, DateTime, Text, Boolean, ForeignKey
-from sqlalchemy.orm import relationship
 from datetime import datetime
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import relationship
 
 from app.repositories.entities.base import Base
 
@@ -13,48 +24,62 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     is_active = Column(Boolean, default=True)
-
-    secrets = relationship("Secret", back_populates="owner")
-    policies = relationship("Policy", back_populates="user")
-
-
-class Secret(Base):
-    __tablename__ = "secrets"
-
-    id = Column(Integer, primary_key=True)
-    path = Column(String(500), nullable=False)
-    encrypted_value = Column(Text, nullable=False)
-    secret_metadata = Column(Text)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    expires_at = Column(DateTime)
-    owner_id = Column(Integer, ForeignKey("users.id"))
-
-    owner = relationship("User", back_populates="secrets")
-    versions = relationship("SecretVersion", back_populates="secret")
+    is_admin = Column(Boolean, default=False)
+    policies = Column(JSON, default=list)
 
 
-class SecretVersion(Base):
-    __tablename__ = "secret_versions"
+class AppRole(Base):
+    __tablename__ = "app_roles"
 
     id = Column(Integer, primary_key=True)
-    secret_id = Column(Integer, ForeignKey("secrets.id"))
-    version = Column(Integer, nullable=False)
-    encrypted_value = Column(Text, nullable=False)
+    name = Column(String(100), unique=True, nullable=False)
+    role_id = Column(String(36), unique=True, nullable=False)
+    secret_id_hash = Column(String(64), nullable=False)
+    token_ttl = Column(Integer, default=1800)
+    policies = Column(JSON, default=list)
     created_at = Column(DateTime, default=datetime.utcnow)
-
-    secret = relationship("Secret", back_populates="versions")
 
 
 class Policy(Base):
     __tablename__ = "policies"
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id"))
-    path = Column(String(500), nullable=False)
-    permissions = Column(String(100), nullable=False)
+    name = Column(String(100), unique=True, nullable=False)
+    rules = Column(JSON, default=list)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
-    user = relationship("User", back_populates="policies")
+
+class Secret(Base):
+    __tablename__ = "secrets"
+
+    id = Column(Integer, primary_key=True)
+    path = Column(String(500), unique=True, nullable=False)
+    secret_metadata = Column(Text)
+    current_version = Column(Integer, nullable=False, default=0)
+    is_deleted = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    expires_at = Column(DateTime)
+
+    versions = relationship("SecretVersion", back_populates="secret")
+
+
+class SecretVersion(Base):
+    __tablename__ = "secret_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "secret_id", "version", name="uq__secret_versions__secret_id_version"
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    secret_id = Column(Integer, ForeignKey("secrets.id"))
+    version = Column(Integer, nullable=False)
+    encrypted_value = Column(Text, nullable=False)
+    deleted_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    secret = relationship("Secret", back_populates="versions")
 
 
 class AuditLog(Base):
@@ -62,7 +87,19 @@ class AuditLog(Base):
 
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"))
+    app_role_id = Column(Integer, ForeignKey("app_roles.id"))
     action = Column(String(50), nullable=False)
     path = Column(String(500))
     ip_address = Column(String(45))
+    status_code = Column(Integer)
     timestamp = Column(DateTime, default=datetime.utcnow)
+
+
+class SystemState(Base):
+    __tablename__ = "system_state"
+
+    id = Column(Integer, primary_key=True)
+    sealed = Column(Boolean, default=True)
+    master_key_hash = Column(String(64))
+    root_token_hash = Column(String(64))
+    created_at = Column(DateTime, default=datetime.utcnow)
