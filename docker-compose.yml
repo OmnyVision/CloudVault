@@ -15,24 +15,30 @@ services:
       timeout: 5s
       retries: 5
 
-  cloudvault:
-    build: .
-    ports:
-      - "8000:8000"
+  backend:
+    build:
+      context: .
+      dockerfile: Docker/Dockerfile.backend
     environment:
       APP_PG_DSN: "postgresql+asyncpg://cloud_voult:mXEXD@postgres:5432/cloud_voult"
       APP_SECRET_KEY: "your-secret-key-here-change-in-production"
       APP_ALGORITHM: "HS256"
       APP_ACCESS_TOKEN_EXPIRE_MINUTES: "60"
-      # APP_ROOT_TOKEN: "optional-pre-seeded-root-token"
-      # APP_AUTO_UNSEAL: "true"
-      # APP_MASTER_KEY: "base64-fernet-key"
     depends_on:
       postgres:
         condition: service_healthy
-    volumes:
-      - ./app:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    expose:
+      - "8000"
+    command: sh -c "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Docker/Dockerfile.frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:

@@ -1,4 +1,5 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -28,6 +29,11 @@ target_metadata = Base.metadata
 # ... etc.
 
 
+def _get_url() -> str:
+    """Prefer APP_PG_DSN env var, fall back to alembic.ini."""
+    return os.environ.get("APP_PG_DSN") or config.get_main_option("sqlalchemy.url")
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -40,7 +46,7 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
+    url = _get_url()
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -65,6 +71,7 @@ async def run_async_migrations() -> None:
 
     """
 
+    config.set_main_option("sqlalchemy.url", _get_url())
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

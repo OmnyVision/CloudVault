@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Status — CloudVault{% endblock %}
+{% block content %}
+<div class="row">
+  <div class="col-md-6">
+    <div class="card">
+      <div class="card-header">Vault status</div>
+      <div class="card-body">
+        <p><strong>Initialized:</strong> {{ "yes" if initialized else "no" }}</p>
+        <p><strong>Sealed:</strong> {{ "yes" if sealed else "no" }}</p>
+
+        {% if not initialized %}
+        <form method="post" action="/ui/init">
+          <button class="btn btn-primary" type="submit">Initialize</button>
+        </form>
+        {% elif sealed %}
+        <form method="post" action="/ui/unseal" class="mt-3">
+          <div class="mb-2">
+            <label class="form-label">Master key</label>
+            <input class="form-control" type="text" name="key" required>
+          </div>
+          <button class="btn btn-success" type="submit">Unseal</button>
+        </form>
+        {% else %}
+        {% if identity and identity.is_admin %}
+        <form method="post" action="/ui/seal" class="mt-3">
+          <button class="btn btn-warning" type="submit">Seal</button>
+        </form>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
