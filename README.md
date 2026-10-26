@@ -11,8 +11,9 @@ Self-hosted secret manager on Python (FastAPI + SQLAlchemy + PostgreSQL). An ana
 - **KV v2 versioning** — every update creates a new version; soft delete + restore
 - **Named RBAC policies** — `fnmatch` wildcard paths with `read/write/delete/list` capabilities
 - **Audit Logging** — all actions recorded with status codes
+- **Web UI** — server-rendered admin interface (Jinja2 + Bootstrap) at `/ui`
 - **Alembic Migrations** — async migration support
-- **Docker Compose** — one-command local deployment
+- **Docker Compose** — one-command local deployment (postgres + backend + nginx)
 
 ## Quick Start
 
@@ -148,6 +149,10 @@ app/
 │       ├── policies_router.py
 │       ├── approle_router.py
 │       └── users_router.py
+├── entrypoints/web/      # Web UI (Jinja2 + Bootstrap)
+│   ├── deps.py           # cookie-based identity
+│   ├── routes.py         # /ui/* pages and forms
+│   └── templates/        # Jinja2 templates
 ├── models/
 │   ├── identity.py       # Identity dataclass
 │   └── response/         # Response models
@@ -168,15 +173,24 @@ Run the test suite:
 uv run pytest tests/ -v
 ```
 
+## Web UI
+
+A server-rendered admin interface is available at `http://localhost:8000/ui`
+(status/seal, login, secrets, policies, users, approles, audit).
+
 ## Docker Compose
 
-Run the full stack (PostgreSQL + CloudVault):
+Run the full stack (PostgreSQL + backend + nginx frontend):
 
 ```bash
 docker compose up -d
 ```
 
-The app will be available at `http://localhost:8000`.
+- Frontend (nginx) is available at `http://localhost` (port 80).
+- Backend (FastAPI) runs internally on port 8000.
+- Migrations run automatically on backend startup.
+
+Dockerfiles live in `Docker/` (`Dockerfile.backend`, `Dockerfile.frontend`).
 
 ## Security Notes
 
