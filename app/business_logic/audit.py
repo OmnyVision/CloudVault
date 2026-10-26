@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.identity import Identity
 from app.repositories.entities.tables import AuditLog
 
 
@@ -14,20 +15,27 @@ class AuditService:
 
     async def log(
         self,
-        user_id: int | None,
+        identity: Identity | None,
         action: str,
         path: str | None = None,
+        status_code: int | None = None,
         ip: str | None = None,
     ) -> None:
-        """Record an action in the audit log."""
-        # Strip timezone info since DB column is DateTime without timezone
-        timestamp = datetime.now(timezone.utc).replace(tzinfo=None)
+        """Record an action in the audit log (never log secret values)."""
+        user_id = identity.user_id if identity and identity.kind == "user" else None
+        app_role_id = (
+            identity.app_role_id if identity and identity.kind == "approle" else None
+        )
+
+        timestamp = datetime.now(UTC).replace(tzinfo=None)
         await self._session.execute(
             insert(AuditLog).values(
                 user_id=user_id,
+                app_role_id=app_role_id,
                 action=action,
                 path=path,
                 ip_address=ip,
+                status_code=status_code,
                 timestamp=timestamp,
             ),
         )

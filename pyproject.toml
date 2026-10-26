@@ -88,14 +88,26 @@ ignore = [
     "D213",
     "D104",
     "D100",
+    "D400",
     "COM812",
     "ISC001",
     "I001",
+    "TC003",
     "SIM117",
     "FBT001",
     "FBT002",
     "ERA001",
 ]
+[tool.basedpyright]
+# Отключаем предупреждения о частично неизвестных типах
+reportUnknownVariableType = "none"
+
+# Опционально: отключаем смежные правила, которые часто создают визуальный шум
+reportUnknownParameterType = "none"
+reportUnknownMemberType = "none"
+reportUnknownArgumentType = "none"
+reportUnannotatedClassAttribute = "none"
+ reportCallInDefaultInitializer = "none"
 
 [dependency-groups]
 dev = [

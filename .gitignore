@@ -3,6 +3,9 @@
 .python-version
 .idea
 .gigaide
+.gigacode
+.gigacode/plans
+.gigacode/plans/*
 .vscode
 # Byte-compiled / optimized / DLL files
 __pycache__/

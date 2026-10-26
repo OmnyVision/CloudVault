@@ -1,52 +1,59 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_logic.policies import PolicyService
-from app.entrypoints.rest.dependencies import get_current_user, get_db, get_policy_service
+from app.entrypoints.rest.dependencies import get_policy_service, require_admin
 from app.entrypoints.rest.routes.v1.schemas import PolicyCreateRequest, PolicyResponse
-from app.repositories.entities.tables import User
+from app.models.identity import Identity
 
-router = APIRouter(prefix="/policies", tags=["policies"])
+router = APIRouter(tags=["policies"])
 
 
 @router.post("", response_model=PolicyResponse, status_code=status.HTTP_201_CREATED)
 async def create_policy(
     request: PolicyCreateRequest,
-    user: User = Depends(get_current_user),
+    identity: Identity = Depends(require_admin),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> PolicyResponse:
-    """Create a new access policy."""
-    policy = await policy_service.create_policy(
-        user_id=user.id,
-        path=request.path,
-        permissions=request.permissions,
-    )
-    return PolicyResponse(id=policy.id, path=policy.path, permissions=policy.permissions)
+    """Create a new named policy (admin only)."""
+    rules = [rule.model_dump() for rule in request.rules]
+    policy = await policy_service.create_policy(request.name, rules)
+    return PolicyResponse(name=policy.name, rules=policy.rules)
 
 
 @router.get("", response_model=list[PolicyResponse])
 async def list_policies(
-    user: User = Depends(get_current_user),
+    identity: Identity = Depends(require_admin),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> list[PolicyResponse]:
-    """List all policies for the current user."""
-    policies = await policy_service.get_policies(user.id)
-    return [
-        PolicyResponse(id=p.id, path=p.path, permissions=p.permissions)
-        for p in policies
-    ]
+    """List all policies (admin only)."""
+    policies = await policy_service.list_policies()
+    return [PolicyResponse(name=p.name, rules=p.rules) for p in policies]
 
 
-@router.delete("/{policy_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.get("/{name}", response_model=PolicyResponse)
+async def get_policy(
+    name: str,
+    identity: Identity = Depends(require_admin),
+    policy_service: PolicyService = Depends(get_policy_service),
+) -> PolicyResponse:
+    """Get a policy by name (admin only)."""
+    policy = await policy_service.get_policy(name)
+    if not policy:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Policy not found"
+        )
+    return PolicyResponse(name=policy.name, rules=policy.rules)
+
+
+@router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_policy(
-    policy_id: int,
-    user: User = Depends(get_current_user),
+    name: str,
+    identity: Identity = Depends(require_admin),
     policy_service: PolicyService = Depends(get_policy_service),
 ) -> None:
-    """Delete a policy by ID."""
-    deleted = await policy_service.delete_policy(policy_id, user.id)
+    """Delete a policy by name (admin only)."""
+    deleted = await policy_service.delete_policy(name)
     if not deleted:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Policy not found",
+            status_code=status.HTTP_404_NOT_FOUND, detail="Policy not found"
         )

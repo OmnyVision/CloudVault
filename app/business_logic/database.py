@@ -21,7 +21,7 @@ class DatabaseClient:
 
         kwargs = {}
         if self._poolclass is not None:
-            from sqlalchemy import pool
+
             kwargs["poolclass"] = self._poolclass
         else:
             kwargs["pool_size"] = database_config.POOL_SIZE
@@ -35,7 +35,7 @@ class DatabaseClient:
             expire_on_commit=False,
         )
 
-    async def get_session(self) -> AsyncGenerator[AsyncSession, None]:
+    async def get_session(self) -> AsyncGenerator[AsyncSession]:
         """Yield an async database session."""
         if self._engine is None:
             self._init_engine()
@@ -58,5 +58,4 @@ class DatabaseClient:
             self._session_factory = None
 
 
-# Global instance for dependency injection
 database_client = DatabaseClient()

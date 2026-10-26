@@ -10,82 +10,149 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class LoginResponse(BaseModel):
-    """Response model for successful login."""
+class RegisterRequest(BaseModel):
+    """Request model for user registration."""
+
+    username: str
+    password: str
+
+
+class AppRoleLoginRequest(BaseModel):
+    """Request model for AppRole login."""
+
+    role_id: str
+    secret_id: str
+
+
+class TokenResponse(BaseModel):
+    """Response model for a successful login."""
 
     access_token: str
     token_type: str = "bearer"
+    expires_in: int
 
 
-class SecretCreateRequest(BaseModel):
-    """Request model for creating or updating a secret."""
+class UnsealRequest(BaseModel):
+    """Request model for unsealing the vault."""
 
-    path: str
-    data: dict
-    ttl: int | None = Field(default=None, description="Time-to-live in seconds")
+    key: str
 
 
-class SecretResponse(BaseModel):
-    """Response model for a secret."""
+class InitResponse(BaseModel):
+    """Response model for vault initialization."""
 
-    path: str
-    data: dict
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
-    version: int = 0
-
-    @classmethod
-    def mask_data(cls, data: dict) -> dict:
-        """Mask sensitive values."""
-        masked = {}
-        for key, value in data.items():
-            if isinstance(value, str) and len(value) > 4:
-                masked[key] = value[:2] + "***" + value[-2:]
-            else:
-                masked[key] = "***"
-        return masked
+    keys: list[str]
+    root_token: str
 
 
-class SecretListItem(BaseModel):
-    """Item in the secret list response."""
+class PolicyRule(BaseModel):
+    """A single policy rule: a path pattern and its capabilities."""
 
     path: str
-    created_at: datetime
-    updated_at: datetime
-
-
-class SecretListResponse(BaseModel):
-    """Response model for listing secrets."""
-
-    items: list[SecretListItem]
-    total: int
-    limit: int
-    offset: int
+    capabilities: list[str]
 
 
 class PolicyCreateRequest(BaseModel):
     """Request model for creating a policy."""
 
-    path: str
-    permissions: str = Field(default="read", description="Comma-separated: read,write,delete,*")
+    name: str
+    rules: list[PolicyRule]
 
 
 class PolicyResponse(BaseModel):
     """Response model for a policy."""
 
+    name: str
+    rules: list[PolicyRule]
+
+
+class AppRoleCreateRequest(BaseModel):
+    """Request model for creating an AppRole."""
+
+    name: str
+    token_ttl: int = Field(default=1800, description="Token TTL in seconds")
+    policies: list[str] = Field(default_factory=list)
+
+
+class AppRoleCreateResponse(BaseModel):
+    """Response model for AppRole creation (secret_id returned once)."""
+
+    name: str
+    role_id: str
+    secret_id: str
+    token_ttl: int
+    policies: list[str]
+
+
+class AppRoleResponse(BaseModel):
+    """Response model for an AppRole (no secret_id)."""
+
+    name: str
+    role_id: str
+    token_ttl: int
+    policies: list[str]
+
+
+class UserCreateRequest(BaseModel):
+    """Request model for admin user creation."""
+
+    username: str
+    password: str
+    is_admin: bool = False
+    policies: list[str] = Field(default_factory=list)
+
+
+class UserUpdateRequest(BaseModel):
+    """Request model for updating a user."""
+
+    is_admin: bool | None = None
+    is_active: bool | None = None
+    policies: list[str] | None = None
+
+
+class UserResponse(BaseModel):
+    """Response model for a user."""
+
     id: int
+    username: str
+    is_active: bool
+    is_admin: bool
+    policies: list[str]
+    created_at: datetime
+
+
+class SecretWriteRequest(BaseModel):
+    """Request model for writing a secret."""
+
+    data: dict
+    ttl: int | None = Field(default=None, description="Time-to-live in seconds")
+
+
+class SecretMetadata(BaseModel):
+    """Metadata for a secret read."""
+
     path: str
-    permissions: str
+    version: int
+    created_at: datetime | None = None
+    deleted: bool = False
 
 
-class ErrorResponse(BaseModel):
-    """Standard error response."""
+class SecretReadResponse(BaseModel):
+    """Response model for reading a secret."""
 
-    detail: str
-    status_code: int
+    data: dict
+    metadata: SecretMetadata
 
 
-class HealthResponse(BaseModel):
-    """Health check response."""
+class SecretWriteResponse(BaseModel):
+    """Response model for writing a secret."""
 
-    status: str = "healthy"
+    path: str
+    version: int
+    created_at: datetime | None = None
+
+
+class SecretListResponse(BaseModel):
+    """Response model for listing secret keys."""
+
+    keys: list[str]
