@@ -49,6 +49,16 @@ class PolicyService:
         result = await self._session.execute(select(Policy).where(Policy.name == name))
         return result.scalar_one_or_none()
 
+    async def update_policy(self, name: str, rules: list[dict]) -> Policy | None:
+        """Update the rules of an existing named policy."""
+        policy = await self.get_policy(name)
+        if not policy:
+            return None
+        policy.rules = rules
+        await self._session.commit()
+        await self._session.refresh(policy)
+        return policy
+
     async def list_policies(self) -> list[Policy]:
         """List all policies."""
         result = await self._session.execute(select(Policy).order_by(Policy.name))

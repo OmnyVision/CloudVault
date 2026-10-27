@@ -127,6 +127,41 @@ class SecretService:
             },
         }
 
+    async def list_versions(self, path: str, identity: Identity) -> dict:
+        """List all versions of a secret with their metadata."""
+        policy_path = f"secret/data/{path}"
+        await self._require_permission(identity, policy_path, "read")
+
+        result = await self._session.execute(select(Secret).where(Secret.path == path))
+        secret = result.scalar_one_or_none()
+        if not secret:
+            msg = f"Secret not found: {path}"
+            raise ValueError(msg)
+
+        result = await self._session.execute(
+            select(SecretVersion)
+            .where(SecretVersion.secret_id == secret.id)
+            .order_by(SecretVersion.version.desc()),
+        )
+        versions = result.scalars().all()
+
+        return {
+            "path": path,
+            "current_version": secret.current_version,
+            "is_deleted": secret.is_deleted,
+            "created_at": secret.created_at,
+            "updated_at": secret.updated_at,
+            "versions": [
+                {
+                    "version": v.version,
+                    "created_at": v.created_at,
+                    "deleted_at": v.deleted_at,
+                    "is_current": v.version == secret.current_version,
+                }
+                for v in versions
+            ],
+        }
+
     async def delete_secret(self, path: str, identity: Identity) -> None:
         """Soft-delete the current version of a secret."""
         policy_path = f"secret/data/{path}"
