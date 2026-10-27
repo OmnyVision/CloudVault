@@ -1,67 +1,70 @@
 # CloudVault
 
-Self-hosted secret manager on Python (FastAPI + SQLAlchemy + PostgreSQL).
+Self-hosted менеджер секретов на Python (FastAPI + SQLAlchemy + PostgreSQL).
 
-## Features
+## Возможности
 
-- **Async API** — fully async/await via FastAPI + SQLAlchemy 2.0 async
-- **Seal/Unseal** — master key lives only in memory; the vault starts sealed
-- **JWT Authentication** — userpass (bcrypt) + AppRole + root token
-- **Secret Encryption** — Fernet (AES-128) with the in-memory master key
-- **KV v2 versioning** — every update creates a new version; soft delete + restore
-- **Named RBAC policies** — `fnmatch` wildcard paths with `read/write/delete/list` capabilities
-- **Audit Logging** — all actions recorded with status codes
-- **Web UI** — server-rendered admin interface (Jinja2 + Bootstrap) at `/ui`
-- **Alembic Migrations** — async migration support
-- **Docker Compose** — one-command local deployment (postgres + backend + nginx)
+- **Async API** — полностью асинхронный код на FastAPI + SQLAlchemy 2.0 async
+- **Seal/Unseal** — мастер-ключ хранится только в памяти; сервис стартует запломбированным
+- **JWT-аутентификация** — userpass (bcrypt) + AppRole + root-токен
+- **Шифрование секретов** — Fernet (AES-128) на мастер-ключе из памяти
+- **KV v2 версионирование** — каждое обновление создаёт новую версию; мягкое удаление и восстановление
+- **Именованные RBAC-политики** — wildcard-пути через `fnmatch` с правами `read/write/delete/list`
+- **Аудит** — все действия записываются с кодами статусов
+- **Web UI** — серверный интерфейс администратора (Jinja2 + Bootstrap) на `/ui`
+- **CLI** — консольный клиент `cloudvault`
+- **Alembic-миграции** — поддержка асинхронных миграций
+- **Docker Compose** — локальный запуск одной командой (postgres + backend + nginx)
 
-## Quick Start
+## Быстрый старт
 
-### 1. Environment
+### 1. Переменные окружения
 
-Create `.env` in the project root:
+Создайте `.env` в корне проекта:
 
 ```bash
 APP_PG_DSN="postgresql+asyncpg://cloud_voult:mXEXD@localhost:5435/cloud_voult"
 APP_SECRET_KEY="your-secret-key-here-change-in-production"
 APP_ALGORITHM="HS256"
-# APP_ROOT_PATH="/vault"  # optional: serve the UI under a custom path
+# APP_ROOT_PATH="/vault"  # опционально: смонтировать UI под своим путём
 ```
 
-> `APP_ROOT_PATH` mounts the web UI under a custom prefix (e.g. `/vault/ui`).
-> The REST API stays at `/sys`, `/auth`, `/secret`. See `Docker/nginx.conf` for the
-> matching reverse-proxy config.
+> `APP_ROOT_PATH` монтирует веб-интерфейс под произвольный префикс (например `/vault/ui`).
+> REST API остаётся на `/sys`, `/auth`, `/secret`. Смотрите `Docker/nginx.conf` для
+> настройки reverse-proxy.
 
-### 2. Database
+### 2. База данных
 
-Start PostgreSQL via Docker Compose:
+Запустите PostgreSQL через Docker Compose:
 
 ```bash
 docker compose up -d postgres
 ```
 
-Run migrations:
+Примените миграции:
 
 ```bash
 uv run alembic upgrade head
 ```
 
-### 3. Run the App
+### 3. Запуск приложения
 
 ```bash
 uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-### 4. Initialize and Unseal
+### 4. Инициализация и распломбирование
 
-The vault starts sealed. Initialize it (this returns the master key and root token **once** — save them):
+Сервис стартует запломбированным. Инициализируйте его — мастер-ключ и root-токен
+возвращаются **один раз** (сохраните их):
 
 ```bash
 curl -X POST http://localhost:8000/sys/init
 # -> {"keys": ["<master-key>"], "root_token": "<root-token>"}
 ```
 
-The vault is unsealed after init. After a restart, unseal it again with the master key:
+После инициализации сервис распломбирован. После перезапуска распломбируйте его
+мастер-ключом заново:
 
 ```bash
 curl -X POST http://localhost:8000/sys/unseal \
@@ -69,15 +72,15 @@ curl -X POST http://localhost:8000/sys/unseal \
   -d '{"key": "<master-key>"}'
 ```
 
-### 5. API Usage
+### 5. Работа с API
 
-**Health Check**
+**Проверка здоровья**
 
 ```bash
 curl http://localhost:8000/sys/health
 ```
 
-**Register / Login**
+**Регистрация / вход**
 
 ```bash
 curl -X POST http://localhost:8000/auth/register \
@@ -89,7 +92,7 @@ curl -X POST http://localhost:8000/auth/login \
   -d '{"username":"alice","password":"strong_password"}'
 ```
 
-**Create a policy (root token)**
+**Создание политики (root-токен)**
 
 ```bash
 curl -X POST http://localhost:8000/sys/policies \
@@ -98,7 +101,7 @@ curl -X POST http://localhost:8000/sys/policies \
   -d '{"name":"read-app1","rules":[{"path":"secret/data/app1/*","capabilities":["read","list"]}]}'
 ```
 
-**Write / Read a secret**
+**Запись / чтение секрета**
 
 ```bash
 curl -X POST "http://localhost:8000/secret/data/myapp/db" \
@@ -110,14 +113,14 @@ curl -X GET "http://localhost:8000/secret/data/myapp/db" \
   -H "Authorization: Bearer <token>"
 ```
 
-**List keys**
+**Список ключей**
 
 ```bash
 curl -X GET "http://localhost:8000/secret/metadata/myapp" \
   -H "Authorization: Bearer <token>"
 ```
 
-**Delete / Restore**
+**Удаление / восстановление**
 
 ```bash
 curl -X DELETE "http://localhost:8000/secret/data/myapp/db" \
@@ -127,52 +130,62 @@ curl -X POST "http://localhost:8000/secret/undelete/myapp/db" \
   -H "Authorization: Bearer <token>"
 ```
 
-## Architecture
+## Архитектура
 
 ```
 app/
-├── business_logic/       # Core services
-│   ├── seal.py           # Seal/Unseal + in-memory master key
-│   ├── encryption.py     # Fernet encryption
+├── business_logic/       # Бизнес-логика (сервисы)
+│   ├── seal.py           # Seal/Unseal + мастер-ключ в памяти
+│   ├── encryption.py     # Шифрование Fernet
 │   ├── auth.py           # userpass + AppRole + JWT
-│   ├── approle.py        # AppRole management
-│   ├── secrets.py        # KV v2 secret engine
-│   ├── policies.py       # named RBAC with fnmatch
-│   ├── audit.py          # Audit logging
-│   └── database.py       # Async SQLAlchemy client
-├── entrypoints/rest/
-│   ├── app.py            # FastAPI factory
-│   ├── dependencies.py   # DI: get_db, get_current_identity, require_admin
-│   ├── middleware/
-│   │   ├── seal.py       # Block requests while sealed
-│   │   └── logging.py    # Request logging
-│   └── routes/v1/
-│       ├── schemas.py    # Pydantic DTOs
-│       ├── sys_router.py # /sys/init, /sys/unseal, /sys/seal, /sys/health
-│       ├── auth_router.py
-│       ├── secrets_router.py
-│       ├── policies_router.py
-│       ├── approle_router.py
-│       └── users_router.py
-├── entrypoints/web/      # Web UI (Jinja2 + Bootstrap)
-│   ├── deps.py           # cookie-based identity
-│   ├── routes.py         # /ui/* pages and forms
-│   └── templates/        # Jinja2 templates
+│   ├── approle.py        # Управление AppRole
+│   ├── secrets.py        # KV v2 движок секретов
+│   ├── policies.py       # RBAC-политики
+│   ├── audit.py          # Аудит
+│   └── services/         # UsersService
+├── repositories/         # Слой доступа к данным
+│   ├── database.py       # Async SQLAlchemy client
+│   ├── users.py          # UsersRepository
+│   ├── app_roles.py      # AppRoleRepository
+│   ├── policies.py       # PolicyRepository
+│   ├── secrets.py        # SecretRepository
+│   ├── audit.py          # AuditRepository
+│   ├── system_state.py   # SystemStateRepository
+│   └── entities/
+│       ├── base.py       # Base + naming convention
+│       └── tables.py     # Модели: User, AppRole, Policy, Secret, SecretVersion, AuditLog, SystemState
+├── entrypoints/
+│   ├── rest/             # REST API
+│   │   ├── app.py        # FastAPI factory
+│   │   ├── dependencies.py  # DI: get_db, get_current_identity, require_admin
+│   │   ├── middleware/
+│   │   │   ├── seal.py   # Блокировка запросов в запломбированном состоянии
+│   │   │   └── logging.py
+│   │   └── routes/v1/
+│   │       ├── schemas.py
+│   │       ├── sys_router.py
+│   │       ├── auth_router.py
+│   │       ├── secrets_router.py
+│   │       ├── policies_router.py
+│   │       ├── approle_router.py
+│   │       ├── users_router.py
+│   │       └── audit_router.py
+│   └── web/              # Web UI (Jinja2 + Bootstrap)
+│       ├── deps.py       # аутентификация через cookie
+│       ├── routes.py     # страницы и формы /ui/*
+│       └── templates/    # Jinja2-шаблоны
 ├── models/
 │   ├── identity.py       # Identity dataclass
-│   └── response/         # Response models
-├── repositories/entities/
-│   ├── base.py           # Base + naming convention
-│   └── tables.py         # Models: User, AppRole, Policy, Secret, SecretVersion, AuditLog, SystemState
+│   └── response/         # Модели ответов
 ├── config/
 │   ├── schemas.py        # Pydantic settings
-│   └── config.py         # Config instances
-└── main.py               # Entry point
+│   └── config.py         # Экземпляры конфигурации
+└── main.py               # Точка входа
 ```
 
-## Testing
+## Тестирование
 
-Run the test suite:
+Запуск тестов:
 
 ```bash
 uv run pytest tests/ -v
@@ -180,12 +193,12 @@ uv run pytest tests/ -v
 
 ## Web UI
 
-A server-rendered admin interface is available at `http://localhost:8000/ui`
+Серверный интерфейс администратора доступен на `http://localhost:8000/ui`
 (status/seal, login, secrets, policies, users, approles, audit).
 
 ## CLI
 
-A command-line client `cloudvault` mirrors the UI. Full reference:
+Консольный клиент `cloudvault` повторяет возможности UI. Полный справочник —
 `docs/CLIScenariosCloudVoult.md`.
 
 ```bash
@@ -193,7 +206,7 @@ uv run cloudvault --help
 uv run cloudvault --addr http://localhost:8000 status
 ```
 
-When running via Docker Compose, point the CLI at the nginx frontend (port 80):
+При запуске через Docker Compose указывайте адрес nginx-фронтенда (порт 80):
 
 ```bash
 uv run cloudvault --addr http://localhost status
@@ -201,26 +214,26 @@ uv run cloudvault --addr http://localhost status
 
 ## Docker Compose
 
-Run the full stack (PostgreSQL + backend + nginx frontend):
+Запуск всего стека (PostgreSQL + backend + nginx frontend):
 
 ```bash
 docker compose up -d
 ```
 
-- Frontend (nginx) is available at `http://localhost` (port 80).
-- Backend (FastAPI) runs internally on port 8000.
-- Migrations run automatically on backend startup.
+- Frontend (nginx) доступен на `http://localhost` (порт 80).
+- Backend (FastAPI) работает внутри сети на порту 8000.
+- Миграции применяются автоматически при старте backend.
 
-Dockerfiles live in `Docker/` (`Dockerfile.backend`, `Dockerfile.frontend`).
+Dockerfile'ы находятся в `Docker/` (`Dockerfile.backend`, `Dockerfile.frontend`).
 
-## Security Notes
+## Примечания по безопасности
 
-- Save the master key and root token returned by `/sys/init` — they are shown only once
-- Change `APP_SECRET_KEY` in production
-- Use HTTPS in production
-- The default Docker Compose setup is for local development only
-- Secret values are never written to the audit log
+- Сохраните мастер-ключ и root-токен из `/sys/init` — они показываются только один раз
+- В production смените `APP_SECRET_KEY`
+- В production используйте HTTPS
+- Конфигурация Docker Compose по умолчанию предназначена только для локальной разработки
+- Значения секретов никогда не записываются в журнал аудита
 
-## License
+## Лицензия
 
 MIT
