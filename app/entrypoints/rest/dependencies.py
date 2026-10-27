@@ -6,13 +6,19 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_logic.approle import AppRoleService
+from app.business_logic.audit import AuditService
 from app.business_logic.auth import AuthService
-from app.business_logic.database import database_client
 from app.business_logic.policies import PolicyService
 from app.business_logic.seal import SealService, hash_sha256, seal_state
 from app.business_logic.secrets import SecretService
 from app.business_logic.services.users import UsersService
 from app.models.identity import Identity
+from app.repositories.app_roles import AppRoleRepository
+from app.repositories.audit import AuditRepository
+from app.repositories.database import database_client
+from app.repositories.policies import PolicyRepository
+from app.repositories.secrets import SecretRepository
+from app.repositories.system_state import SystemStateRepository
 from app.repositories.users import UsersRepository
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
@@ -63,29 +69,42 @@ async def require_admin(
     return identity
 
 
-async def get_auth_service(db: AsyncSession = Depends(get_db)) -> AuthService:
-    """Dependency to get an AuthService instance."""
-    return AuthService(db)
+def get_audit_service(db: AsyncSession = Depends(get_db)) -> AuditService:
+    """Dependency to get an AuditService instance."""
+    return AuditService(AuditRepository(db))
 
 
-async def get_seal_service(db: AsyncSession = Depends(get_db)) -> SealService:
-    """Dependency to get a SealService instance."""
-    return SealService(db)
-
-
-async def get_approle_service(db: AsyncSession = Depends(get_db)) -> AppRoleService:
-    """Dependency to get an AppRoleService instance."""
-    return AppRoleService(db)
-
-
-async def get_policy_service(db: AsyncSession = Depends(get_db)) -> PolicyService:
+def get_policy_service(db: AsyncSession = Depends(get_db)) -> PolicyService:
     """Dependency to get a PolicyService instance."""
-    return PolicyService(db)
+    return PolicyService(PolicyRepository(db))
 
 
-async def get_secret_service(db: AsyncSession = Depends(get_db)) -> SecretService:
+def get_secret_service(db: AsyncSession = Depends(get_db)) -> SecretService:
     """Dependency to get a SecretService instance."""
-    return SecretService(db)
+    return SecretService(
+        SecretRepository(db),
+        PolicyService(PolicyRepository(db)),
+        AuditService(AuditRepository(db)),
+    )
+
+
+def get_auth_service(db: AsyncSession = Depends(get_db)) -> AuthService:
+    """Dependency to get an AuthService instance."""
+    return AuthService(
+        UsersRepository(db),
+        AppRoleRepository(db),
+        AuditService(AuditRepository(db)),
+    )
+
+
+def get_approle_service(db: AsyncSession = Depends(get_db)) -> AppRoleService:
+    """Dependency to get an AppRoleService instance."""
+    return AppRoleService(AppRoleRepository(db))
+
+
+def get_seal_service(db: AsyncSession = Depends(get_db)) -> SealService:
+    """Dependency to get a SealService instance."""
+    return SealService(SystemStateRepository(db))
 
 
 def get_users_service(db: AsyncSession = Depends(get_db)) -> UsersService:

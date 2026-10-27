@@ -1,17 +1,15 @@
 from datetime import datetime, UTC
 
-from sqlalchemy import insert, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.models.identity import Identity
+from app.repositories.audit import AuditRepository
 from app.repositories.entities.tables import AuditLog
 
 
 class AuditService:
     """Service for logging actions to the audit log."""
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+    def __init__(self, audit_repo: AuditRepository) -> None:
+        self._repo = audit_repo
 
     async def log(
         self,
@@ -28,22 +26,16 @@ class AuditService:
         )
 
         timestamp = datetime.now(UTC).replace(tzinfo=None)
-        await self._session.execute(
-            insert(AuditLog).values(
-                user_id=user_id,
-                app_role_id=app_role_id,
-                action=action,
-                path=path,
-                ip_address=ip,
-                status_code=status_code,
-                timestamp=timestamp,
-            ),
+        await self._repo.add(
+            user_id=user_id,
+            app_role_id=app_role_id,
+            action=action,
+            path=path,
+            ip=ip,
+            status_code=status_code,
+            timestamp=timestamp,
         )
-        await self._session.commit()
 
     async def list_logs(self, limit: int = 200) -> list[AuditLog]:
         """List the most recent audit log entries."""
-        result = await self._session.execute(
-            select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit)
-        )
-        return list(result.scalars().all())
+        return await self._repo.list(limit)

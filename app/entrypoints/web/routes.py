@@ -5,21 +5,22 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.business_logic.approle import AppRoleService
-from app.business_logic.auth import AuthService
-from app.business_logic.policies import PolicyService
-from app.business_logic.seal import SealService, seal_state
-from app.business_logic.secrets import SecretService
-from app.business_logic.services.users import UsersService
+from app.business_logic.seal import seal_state
 from app.config.config import app_config
-from app.entrypoints.rest.dependencies import get_db
+from app.entrypoints.rest.dependencies import (
+    get_approle_service,
+    get_audit_service,
+    get_auth_service,
+    get_db,
+    get_policy_service,
+    get_seal_service,
+    get_secret_service,
+    get_users_service,
+)
 from app.entrypoints.web.deps import COOKIE_NAME, get_identity, identity_from_token
 from app.models.identity import Identity
-from app.repositories.entities.tables import AuditLog, Secret
-from app.repositories.users import UsersRepository
 
 ROOT_PATH = app_config.ROOT_PATH.rstrip("/")
 UI_PREFIX = f"{ROOT_PATH}/ui" if ROOT_PATH else "/ui"
@@ -127,7 +128,7 @@ async def status(request: Request) -> object:
 @router.post("/init")
 async def init(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     try:
-        result = await SealService(db).init()
+        result = await get_seal_service(db).init()
     except ValueError as exc:
         return _redirect("/status", error=str(exc))
 
@@ -143,7 +144,7 @@ async def unseal(
     request: Request, key: str = Form(...), db: AsyncSession = Depends(get_db)
 ) -> object:
     try:
-        await SealService(db).unseal(key)
+        await get_seal_service(db).unseal(key)
     except ValueError as exc:
         return _redirect("/status", error=str(exc))
     return _redirect("/status", msg="Vault unsealed")
@@ -154,7 +155,7 @@ async def seal(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = get_identity(request)
     if identity is None or not identity.is_admin:
         return _redirect("/login", error="Admin privileges required")
-    await SealService(db).seal()
+    await get_seal_service(db).seal()
     return _redirect("/status", msg="Vault sealed")
 
 
@@ -177,7 +178,7 @@ async def login(
     db: AsyncSession = Depends(get_db),
 ) -> object:
     try:
-        token, ttl = await AuthService(db).login(username, password)
+        token, ttl = await get_auth_service(db).login(username, password)
     except ValueError as exc:
         return _redirect("/login", error=str(exc))
     return _set_cookie(_redirect("/status"), token, ttl)
@@ -207,21 +208,12 @@ async def secrets_page(request: Request, db: AsyncSession = Depends(get_db)) -> 
     if identity is None:
         return _redirect("/login", error="Please login")
 
-    policy_service = PolicyService(db)
-    result = await db.execute(select(Secret).order_by(Secret.path))
-    secrets = result.scalars().all()
-
-    readable: list[Secret] = []
-    for secret in secrets:
-        if await policy_service.check_permission(
-            identity, f"secret/data/{secret.path}", "read"
-        ):
-            readable.append(secret)
+    entries = await get_secret_service(db).list_secret_entries("", identity)
 
     return templates.TemplateResponse(
         request,
         "secrets.html",
-        _context(request, identity, secrets=readable),
+        _context(request, identity, secrets=entries),
     )
 
 
@@ -254,7 +246,7 @@ async def secret_create(
         return _redirect("/secrets/create", error=f"Invalid JSON data: {exc}")
 
     try:
-        await SecretService(db).write_secret(path, parsed, identity)
+        await get_secret_service(db).write_secret(path, parsed, identity)
     except PermissionError as exc:
         return _redirect("/secrets/create", error=str(exc))
 
@@ -272,7 +264,7 @@ async def secret_detail(
     if identity is None:
         return _redirect("/login", error="Please login")
 
-    policy_service = PolicyService(db)
+    policy_service = get_policy_service(db)
     can_read = await policy_service.check_permission(
         identity, f"secret/data/{path}", "read"
     )
@@ -298,7 +290,7 @@ async def secret_detail(
             ),
         )
 
-    secret_service = SecretService(db)
+    secret_service = get_secret_service(db)
     try:
         info = await secret_service.list_versions(path, identity)
     except ValueError as exc:
@@ -349,7 +341,7 @@ async def secret_update(
         return _redirect(f"/secrets/{path}", error=f"Invalid JSON data: {exc}")
 
     try:
-        await SecretService(db).write_secret(path, parsed, identity)
+        await get_secret_service(db).write_secret(path, parsed, identity)
     except PermissionError as exc:
         return _redirect(f"/secrets/{path}", error=str(exc))
 
@@ -367,7 +359,7 @@ async def secret_delete(
         return _redirect("/login", error="Please login")
 
     try:
-        await SecretService(db).delete_secret(path, identity)
+        await get_secret_service(db).delete_secret(path, identity)
     except PermissionError as exc:
         return _redirect(f"/secrets/{path}", error=str(exc))
     except ValueError as exc:
@@ -387,7 +379,7 @@ async def secret_undelete(
         return _redirect("/login", error="Please login")
 
     try:
-        await SecretService(db).undelete_secret(path, identity)
+        await get_secret_service(db).undelete_secret(path, identity)
     except PermissionError as exc:
         return _redirect(f"/secrets/{path}", error=str(exc))
     except ValueError as exc:
@@ -408,7 +400,7 @@ async def secret_version_undelete(
         return _redirect("/login", error="Please login")
 
     try:
-        await SecretService(db).undelete_secret(path, identity, version)
+        await get_secret_service(db).undelete_secret(path, identity, version)
     except PermissionError as exc:
         return _redirect(f"/secrets/{path}", error=str(exc))
     except ValueError as exc:
@@ -426,7 +418,7 @@ async def policies_page(request: Request, db: AsyncSession = Depends(get_db)) ->
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    policies = await PolicyService(db).list_policies()
+    policies = await get_policy_service(db).list_policies()
     return templates.TemplateResponse(
         request, "policies.html", _context(request, identity, policies=policies)
     )
@@ -453,7 +445,7 @@ async def policy_create(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    await PolicyService(db).create_policy(name, _parse_rules(rules))
+    await get_policy_service(db).create_policy(name, _parse_rules(rules))
     return _redirect("/policies", msg=f"Policy '{name}' created")
 
 
@@ -467,7 +459,7 @@ async def policy_detail(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    policy = await PolicyService(db).get_policy(name)
+    policy = await get_policy_service(db).get_policy(name)
     if not policy:
         return _redirect("/policies", error="Policy not found")
 
@@ -494,7 +486,7 @@ async def policy_update(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    await PolicyService(db).update_policy(name, _parse_rules(rules))
+    await get_policy_service(db).update_policy(name, _parse_rules(rules))
     return _redirect(f"/policies/{name}", msg=f"Policy '{name}' updated")
 
 
@@ -508,7 +500,7 @@ async def policy_delete(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    await PolicyService(db).delete_policy(name)
+    await get_policy_service(db).delete_policy(name)
     return _redirect("/policies", msg=f"Policy '{name}' deleted")
 
 
@@ -521,7 +513,7 @@ async def users_page(request: Request, db: AsyncSession = Depends(get_db)) -> ob
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    users = await UsersService(UsersRepository(db)).list_users()
+    users = await get_users_service(db).list_users()
     return templates.TemplateResponse(
         request, "users.html", _context(request, identity, users=users)
     )
@@ -551,7 +543,7 @@ async def user_create(
         return _redirect("/login", error="Admin privileges required")
 
     try:
-        await UsersService(UsersRepository(db)).create_user(
+        await get_users_service(db).create_user(
             username,
             password,
             is_admin=is_admin == "true",
@@ -573,7 +565,7 @@ async def user_detail(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    user = await UsersService(UsersRepository(db)).get_user(username)
+    user = await get_users_service(db).get_user(username)
     if not user:
         return _redirect("/users", error="User not found")
 
@@ -602,7 +594,7 @@ async def user_update(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    await UsersService(UsersRepository(db)).update_user(
+    await get_users_service(db).update_user(
         username,
         is_admin=is_admin == "true",
         is_active=is_active == "true",
@@ -621,7 +613,7 @@ async def user_delete(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    await UsersService(UsersRepository(db)).delete_user(username)
+    await get_users_service(db).delete_user(username)
     return _redirect("/users", msg=f"User '{username}' deleted")
 
 
@@ -634,7 +626,7 @@ async def approles_page(request: Request, db: AsyncSession = Depends(get_db)) ->
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    roles = await AppRoleService(db).list_roles()
+    roles = await get_approle_service(db).list_roles()
     return templates.TemplateResponse(
         request, "approles.html", _context(request, identity, roles=roles)
     )
@@ -662,7 +654,7 @@ async def approle_create(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    role, secret_id = await AppRoleService(db).create_role(
+    role, secret_id = await get_approle_service(db).create_role(
         name, token_ttl, _parse_list(policies)
     )
     return templates.TemplateResponse(
@@ -687,7 +679,7 @@ async def approle_detail(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    role = await AppRoleService(db).get_role_by_name(name)
+    role = await get_approle_service(db).get_role_by_name(name)
     if not role:
         return _redirect("/approles", error="AppRole not found")
 
@@ -708,7 +700,7 @@ async def approle_delete(
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    await AppRoleService(db).delete_role(name)
+    await get_approle_service(db).delete_role(name)
     return _redirect("/approles", msg=f"AppRole '{name}' deleted")
 
 
@@ -721,10 +713,7 @@ async def audit_page(request: Request, db: AsyncSession = Depends(get_db)) -> ob
     if identity is None:
         return _redirect("/login", error="Admin privileges required")
 
-    result = await db.execute(
-        select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(200)
-    )
-    logs = result.scalars().all()
+    logs = await get_audit_service(db).list_logs(200)
     return templates.TemplateResponse(
         request, "audit.html", _context(request, identity, logs=logs)
     )

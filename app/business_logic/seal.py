@@ -2,11 +2,9 @@ import hashlib
 import secrets
 
 from cryptography.fernet import Fernet
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.config import app_config
-from app.repositories.entities.tables import SystemState
+from app.repositories.system_state import SystemStateRepository
 
 
 def hash_sha256(value: str | bytes) -> str:
@@ -34,26 +32,22 @@ seal_state = SealState()
 class SealService:
     """Manage init/unseal/seal lifecycle and the in-memory master key."""
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
+    def __init__(self, system_state_repo: SystemStateRepository) -> None:
+        self._repo = system_state_repo
 
     async def init(self) -> dict:
         """Initialize the vault: generate a master key and root token (returned once)."""
-        result = await self._session.execute(select(SystemState))
-        if result.scalar_one_or_none() is not None:
+        if await self._repo.get() is not None:
             msg = "Vault is already initialized"
             raise ValueError(msg)
 
         master_key = Fernet.generate_key()
         root_token = app_config.ROOT_TOKEN or secrets.token_urlsafe(32)
 
-        row = SystemState(
-            sealed=False,
+        row = await self._repo.create(
             master_key_hash=hash_sha256(master_key),
             root_token_hash=hash_sha256(root_token),
         )
-        self._session.add(row)
-        await self._session.commit()
 
         seal_state.loaded = True
         seal_state.initialized = True
@@ -78,14 +72,14 @@ class SealService:
 
         seal_state.sealed = False
         seal_state.master_key = key.encode()
-        await self._set_sealed(False)
+        await self._repo.set_sealed(False)
         return {"sealed": False, "message": "Vault unsealed"}
 
     async def seal(self) -> dict:
         """Seal the vault, dropping the master key from memory."""
         seal_state.sealed = True
         seal_state.master_key = None
-        await self._set_sealed(True)
+        await self._repo.set_sealed(True)
         return {"sealed": True}
 
     async def ensure_loaded(self) -> None:
@@ -93,8 +87,7 @@ class SealService:
         if seal_state.loaded:
             return
 
-        result = await self._session.execute(select(SystemState))
-        row = result.scalar_one_or_none()
+        row = await self._repo.get()
         if row is not None:
             seal_state.initialized = True
             seal_state.master_key_hash = row.master_key_hash
@@ -114,10 +107,3 @@ class SealService:
                 seal_state.master_key = app_config.MASTER_KEY.encode()
 
         seal_state.loaded = True
-
-    async def _set_sealed(self, sealed: bool) -> None:
-        result = await self._session.execute(select(SystemState))
-        row = result.scalar_one_or_none()
-        if row is not None:
-            row.sealed = sealed
-            await self._session.commit()

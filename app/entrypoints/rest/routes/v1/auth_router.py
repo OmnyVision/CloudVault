@@ -1,10 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.business_logic.audit import AuditService
-from app.business_logic.auth import AuthService
-from app.business_logic.services.users import UsersService
-from app.entrypoints.rest.dependencies import get_db
+from app.entrypoints.rest.dependencies import (
+    get_audit_service,
+    get_auth_service,
+    get_db,
+    get_users_service,
+)
 from app.entrypoints.rest.routes.v1.schemas import (
     AppRoleLoginRequest,
     LoginRequest,
@@ -12,7 +14,6 @@ from app.entrypoints.rest.routes.v1.schemas import (
     TokenResponse,
 )
 from app.models.identity import Identity
-from app.repositories.users import UsersRepository
 
 router = APIRouter(tags=["auth"])
 
@@ -23,7 +24,7 @@ async def register(
 ) -> dict:
     """Register a new user (self-registration, non-admin)."""
     try:
-        user = await UsersService(UsersRepository(db)).create_user(
+        user = await get_users_service(db).create_user(
             request.username, request.password
         )
     except ValueError as exc:
@@ -31,7 +32,7 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
 
-    await AuditService(db).log(
+    await get_audit_service(db).log(
         Identity(kind="user", subject=f"user:{user.id}", user_id=user.id),
         "user_register",
         "/auth/register",
@@ -46,7 +47,9 @@ async def login(
 ) -> TokenResponse:
     """Authenticate a user and return a JWT access token."""
     try:
-        token, ttl = await AuthService(db).login(request.username, request.password)
+        token, ttl = await get_auth_service(db).login(
+            request.username, request.password
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -64,7 +67,7 @@ async def approle_login(
 ) -> TokenResponse:
     """Authenticate an AppRole and return a JWT access token."""
     try:
-        token, ttl = await AuthService(db).approle_login(
+        token, ttl = await get_auth_service(db).approle_login(
             request.role_id, request.secret_id
         )
     except ValueError as exc:
