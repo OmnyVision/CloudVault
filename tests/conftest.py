@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.pool import NullPool
 
 from app.business_logic.auth import AuthService
-from app.business_logic.database import DatabaseClient, database_client
+from app.repositories.database import DatabaseClient, database_client
 from app.entrypoints.rest.app import create_app
 from app.entrypoints.rest.dependencies import get_db
 from app.repositories.entities.tables import AuditLog, Policy, Secret, SecretVersion, User
@@ -50,8 +50,6 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
 @pytest_asyncio.fixture(loop_scope="session")
 async def test_user(db_session: AsyncSession) -> AsyncGenerator[User, None]:
     """Create a test user and yield it."""
-    auth_service = AuthService(db_session)
-
     # Check if user already exists (from previous failed cleanup)
     result = await db_session.execute(
         select(User).where(User.username == "testuser"),
@@ -63,7 +61,7 @@ async def test_user(db_session: AsyncSession) -> AsyncGenerator[User, None]:
 
     user = User(
         username="testuser",
-        password_hash=auth_service.hash_password("testpass"),
+        password_hash=AuthService.hash_password("testpass"),
         is_active=True,
     )
     db_session.add(user)

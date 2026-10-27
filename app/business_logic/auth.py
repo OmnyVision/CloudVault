@@ -3,29 +3,31 @@ from datetime import datetime, timedelta, UTC
 
 import bcrypt
 from jose import jwt
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_logic.audit import AuditService
 from app.business_logic.seal import hash_sha256
 from app.config.config import app_config
 from app.models.identity import Identity
-from app.repositories.entities.tables import AppRole, User
+from app.repositories.app_roles import AppRoleRepository
+from app.repositories.users import UsersRepository
 
 
 class AuthService:
     """Authentication service for userpass, AppRole and JWT verification."""
 
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-        self._audit_service = AuditService(session)
+    def __init__(
+        self,
+        users_repo: UsersRepository,
+        approle_repo: AppRoleRepository,
+        audit_service: AuditService,
+    ) -> None:
+        self._users_repo = users_repo
+        self._approle_repo = approle_repo
+        self._audit_service = audit_service
 
     async def login(self, username: str, password: str) -> tuple[str, int]:
         """Verify userpass credentials and return a JWT access token."""
-        result = await self._session.execute(
-            select(User).where(User.username == username),
-        )
-        user = result.scalar_one_or_none()
+        user = await self._users_repo.get_user_by_username(username)
 
         if not user or not self.verify_password(password, user.password_hash):
             await self._audit_service.log(
@@ -63,10 +65,7 @@ class AuthService:
 
     async def approle_login(self, role_id: str, secret_id: str) -> tuple[str, int]:
         """Verify AppRole credentials and return a JWT access token."""
-        result = await self._session.execute(
-            select(AppRole).where(AppRole.role_id == role_id),
-        )
-        role = result.scalar_one_or_none()
+        role = await self._approle_repo.get_by_role_id(role_id)
 
         if not role or not hmac.compare_digest(
             role.secret_id_hash, hash_sha256(secret_id)

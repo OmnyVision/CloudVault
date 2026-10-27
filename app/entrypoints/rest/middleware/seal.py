@@ -2,7 +2,8 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.business_logic.seal import SealService, seal_state
+from app.business_logic.seal import seal_state
+from app.repositories.system_state import SystemStateRepository
 
 ALLOWED_WHEN_SEALED = {
     "/sys/health",
@@ -40,7 +41,7 @@ class SealMiddleware(BaseHTTPMiddleware):
             return
         try:
             async for session in client.get_session():
-                await SealService(session).ensure_loaded()
+                await SealService(SystemStateRepository(session)).ensure_loaded()
                 break
         except Exception:
             # If the DB is unavailable, keep the vault sealed.

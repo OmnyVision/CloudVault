@@ -21,7 +21,6 @@ class DatabaseClient:
 
         kwargs = {}
         if self._poolclass is not None:
-
             kwargs["poolclass"] = self._poolclass
         else:
             kwargs["pool_size"] = database_config.POOL_SIZE

@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.business_logic.database import database_client
+from app.repositories.database import database_client
 from app.config.config import app_config
 from app.const import PROJECT_NAME
 from app.entrypoints.rest.middleware.logging import LoggingMiddleware

@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.business_logic.seal import SealService, seal_state
-from app.entrypoints.rest.dependencies import get_db, require_admin
+from app.business_logic.seal import seal_state
+from app.entrypoints.rest.dependencies import get_db, get_seal_service, require_admin
 from app.entrypoints.rest.routes.v1.schemas import InitResponse, UnsealRequest
 from app.models.identity import Identity
 
@@ -23,7 +23,7 @@ async def health() -> dict:
 async def init(db: AsyncSession = Depends(get_db)) -> InitResponse:
     """Initialize the vault, returning the master key and root token once."""
     try:
-        result = await SealService(db).init()
+        result = await get_seal_service(db).init()
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -35,7 +35,7 @@ async def init(db: AsyncSession = Depends(get_db)) -> InitResponse:
 async def unseal(request: UnsealRequest, db: AsyncSession = Depends(get_db)) -> dict:
     """Unseal the vault with the master key."""
     try:
-        return await SealService(db).unseal(request.key)
+        return await get_seal_service(db).unseal(request.key)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -48,4 +48,4 @@ async def seal(
     identity: Identity = Depends(require_admin),
 ) -> dict:
     """Seal the vault (admin only)."""
-    return await SealService(db).seal()
+    return await get_seal_service(db).seal()
