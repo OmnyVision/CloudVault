@@ -1,209 +1,356 @@
-# CloudVault CLI — Сценарии использования и план реализации
+# CloudVault CLI — Справочник команд и сценарии
 
-> Документ описывает CLI-клиент `cloudvault` (аналог `vault` CLI от HashiCorp):
-> сценарии работы из командной строки, а также **что необходимо добавить и куда**.
-
----
-
-## 1. Цель
-
-Предоставить удобный интерфейс командной строки для управления CloudVault, чтобы
-не писать `curl` вручную. CLI оборачивает существующий REST API и управляет
-локальным хранением токенов/ключей.
+> CLI-клиент `cloudvault`. Позволяет делать из командной строки
+> всё то же, что и через веб-интерфейс (`/ui`): seal/unseal, аутентификация,
+> секреты, политики, пользователи, AppRole и аудит.
 
 ---
 
-## 2. Обзор команд
+## 1. Установка и запуск
 
-| Команда | HTTP-запрос | Описание |
-| :--- | :--- | :--- |
-| `cloudvault init` | `POST /sys/init` | Инициализация, сохранение мастер-ключа и root-токена |
-| `cloudvault unseal` | `POST /sys/unseal` | Распломбирование |
-| `cloudvault seal` | `POST /sys/seal` | Пломбирование |
-| `cloudvault status` | `GET /sys/health` | Статус (sealed/initialized) |
-| `cloudvault register` | `POST /auth/register` | Регистрация пользователя |
-| `cloudvault login` | `POST /auth/login` | Вход (userpass), сохранение токена |
-| `cloudvault approle login` | `POST /auth/approle/login` | Вход приложения (AppRole) |
-| `cloudvault policy create/list/get/delete` | `/sys/policies` | Управление политиками |
-| `cloudvault approle create/list/delete` | `/sys/approle` | Управление AppRole |
-| `cloudvault user create/list/get/update/delete` | `/sys/users` | Управление пользователями |
-| `cloudvault secret write/read/list/delete/undelete` | `/secret/data`, `/secret/metadata`, `/secret/undelete` | Работа с секретами (KV v2) |
-
----
-
-## 3. Сценарии использования
-
-### 3.1 Инициализация и распломбирование
+CLI входит в состав проекта и устанавливается как консольная команда `cloudvault`.
 
 ```bash
-# Инициализация: возвращает мастер-ключ и root-токен, сохраняет их локально
-cloudvault init
-# -> Master key: <...>
-# -> Root token: <...>
-# -> Saved to ~/.cloudvault/config.json
+# после uv sync команда доступна:
+uv run cloudvault --help
 
-# Статус
-cloudvault status
-# -> sealed: false, initialized: true
-
-# Пломбирование
-cloudvault seal
-
-# Распломбирование (ключ берётся из локального конфига или флагом --key)
-cloudvault unseal
+# либо напрямую как модуль:
+uv run python -m app.cli.main --help
 ```
 
-### 3.2 Аутентификация
+### Адрес сервера и токен
+
+CLI берёт адрес и токен в следующем порядке приоритета:
+
+1. Глобальные флаги `--addr` и `--token`.
+2. Переменные окружения `CLOUDVAULT_ADDR` и `CLOUDVAULT_TOKEN`.
+3. Локальный конфиг `~/.cloudvault/config.json` (создаётся командами `init`/`login`).
 
 ```bash
-# Регистрация
-cloudvault register --username alice --password alice123
+export CLOUDVAULT_ADDR="http://localhost:8000"
+```
 
-# Вход (токен сохраняется в ~/.cloudvault/token)
+### Работа с Docker Compose
+
+Если стек поднят через `docker compose up -d`, наружу смотрит только nginx-фронтенд
+(порт `80`), а backend работает внутри docker-сети. Поэтому CLI (запускаемый на хосте)
+нужно направить на `http://localhost`:
+
+```bash
+export CLOUDVAULT_ADDR="http://localhost"
+cloudvault status
+```
+
+Далее все команды работают как обычно — nginx проксирует запросы на backend.
+
+---
+
+## 2. Глобальные опции
+
+| Опция | Описание |
+| :--- | :--- |
+| `--addr <url>` | Адрес сервера CloudVault (по умолчанию `http://localhost:8000`). |
+| `--token <token>` | Токен (root или JWT) для запросов. |
+| `--help` | Показать справку. |
+
+Пример:
+
+```bash
+cloudvault --addr http://localhost:8000 --token <root-token> secret list
+```
+
+---
+
+## 3. Команды верхнего уровня
+
+### `status`
+
+Показать состояние vault (sealed / initialized).
+
+```bash
+cloudvault status
+```
+
+### `init`
+
+Инициализировать vault. Выводит мастер-ключ и root-токен **один раз**;
+root-токен автоматически сохраняется в конфиг.
+
+```bash
+cloudvault init
+```
+
+### `unseal <KEY>`
+
+Распломбировать vault мастер-ключом.
+
+```bash
+cloudvault unseal <master-key>
+```
+
+### `seal`
+
+Запломбировать vault (только admin/root).
+
+```bash
+cloudvault seal
+```
+
+### `login`
+
+Войти и сохранить токен локально.
+
+```bash
+# по логину/паролю
 cloudvault login --username alice --password alice123
 
-# Вход приложения
-cloudvault approle login --role-id <ROLE_ID> --secret-id <SECRET_ID>
+# по готовому токену (root или JWT)
+cloudvault login --token <token>
 ```
 
-### 3.3 Управление политиками (root/admin)
+### `logout`
+
+Удалить сохранённый токен.
 
 ```bash
-cloudvault policy create --name app1-admin \
+cloudvault logout
+```
+
+### `audit`
+
+Показать журнал аудита (только admin/root).
+
+```bash
+cloudvault audit --limit 50
+```
+
+### `help`
+
+Показать справку по всем командам.
+
+```bash
+cloudvault help
+```
+
+---
+
+## 4. Секреты (`cloudvault secret ...`)
+
+### `list [PREFIX]`
+
+Список секретов (со статусом active/deleted).
+
+```bash
+cloudvault secret list
+cloudvault secret list app1/
+```
+
+### `write PATH DATA`
+
+Создать или обновить секрет (создаёт новую версию). `DATA` — JSON-объект.
+
+```bash
+cloudvault secret write app1/db '{"username":"db_user","password":"secret123"}'
+```
+
+### `read PATH [--version N]`
+
+Прочитать секрет (последнюю или конкретную версию).
+
+```bash
+cloudvault secret read app1/db
+cloudvault secret read app1/db --version 1
+```
+
+### `versions PATH`
+
+Список версий секрета.
+
+```bash
+cloudvault secret versions app1/db
+```
+
+### `delete PATH`
+
+Мягко удалить секрет.
+
+```bash
+cloudvault secret delete app1/db
+```
+
+### `undelete PATH [--version N]`
+
+Восстановить секрет (или конкретную версию).
+
+```bash
+cloudvault secret undelete app1/db
+cloudvault secret undelete app1/db --version 1
+```
+
+---
+
+## 5. Политики (`cloudvault policy ...`)
+
+> Только admin/root.
+
+### `list`
+
+```bash
+cloudvault policy list
+```
+
+### `create NAME --rule ...`
+
+Создать политику. Правило задаётся флагом `--rule` (можно несколько) в формате
+`path:cap1,cap2`.
+
+```bash
+cloudvault policy create app1-admin \
   --rule 'secret/data/app1/*:read,write,delete' \
   --rule 'secret/metadata/app1*:list'
+```
 
-cloudvault policy list
-cloudvault policy get app1-admin
+### `read NAME`
+
+```bash
+cloudvault policy read app1-admin
+```
+
+### `update NAME --rule ...`
+
+Обновить правила политики.
+
+```bash
+cloudvault policy update app1-admin --rule 'secret/data/app1/*:read'
+```
+
+### `delete NAME`
+
+```bash
 cloudvault policy delete app1-admin
 ```
 
-### 3.4 Управление пользователями (root/admin)
+---
+
+## 6. Пользователи (`cloudvault user ...`)
+
+> Только admin/root.
+
+### `list`
 
 ```bash
-cloudvault user create --username bob --password bob123 --admin
 cloudvault user list
-cloudvault user get bob
-cloudvault user update bob --policies app1-admin
-cloudvault user delete bob
 ```
 
-### 3.5 Управление AppRole (root/admin)
+### `create USERNAME --password PWD [--admin] [--policies a,b]`
 
 ```bash
-cloudvault approle create --name backend-api --ttl 1800 --policies app1-admin
-# -> role_id: <...>, secret_id: <...> (secret_id показывается один раз)
+cloudvault user create alice --password alice123 --policies app1-admin
+cloudvault user create admin --password admin123 --admin
+```
 
+### `read USERNAME`
+
+```bash
+cloudvault user read alice
+```
+
+### `update USERNAME [--admin/--no-admin] [--active/--inactive] [--policies a,b]`
+
+```bash
+cloudvault user update alice --admin --policies app1-admin,app1-read
+cloudvault user update alice --inactive
+```
+
+### `delete USERNAME`
+
+```bash
+cloudvault user delete alice
+```
+
+---
+
+## 7. AppRole (`cloudvault approle ...`)
+
+> Только admin/root.
+
+### `list`
+
+```bash
 cloudvault approle list
+```
+
+### `create NAME [--ttl N] [--policies a,b]`
+
+Создать AppRole. `secret_id` выводится **один раз** — сохраните его.
+
+```bash
+cloudvault approle create backend-api --ttl 1800 --policies app1-admin
+```
+
+### `read NAME`
+
+```bash
+cloudvault approle read backend-api
+```
+
+### `delete NAME`
+
+```bash
 cloudvault approle delete backend-api
 ```
 
-### 3.6 Работа с секретами (KV v2)
+---
+
+## 8. Полный рабочий сценарий
 
 ```bash
-# Запись
+export CLOUDVAULT_ADDR="http://localhost:8000"
+
+# 1. Инициализация (сохраняет root-токен)
+cloudvault init
+
+# 2. Статус
+cloudvault status
+
+# 3. Создать политику
+cloudvault policy create app1-admin \
+  --rule 'secret/data/app1/*:read,write,delete' \
+  --rule 'secret/metadata/app1*:list'
+
+# 4. Создать пользователя
+cloudvault user create alice --password alice123 --policies app1-admin
+
+# 5. Войти как alice
+cloudvault login --username alice --password alice123
+
+# 6. Записать секрет
 cloudvault secret write app1/db '{"username":"db_user","password":"secret123"}'
 
-# Чтение (последняя версия)
+# 7. Прочитать
 cloudvault secret read app1/db
 
-# Чтение конкретной версии
-cloudvault secret read app1/db --version 1
+# 8. Обновить (новая версия)
+cloudvault secret write app1/db '{"username":"db_user","password":"newpass456"}'
 
-# Список ключей
-cloudvault secret list app1
+# 9. Посмотреть версии
+cloudvault secret versions app1/db
 
-# Мягкое удаление
+# 10. Удалить и восстановить
 cloudvault secret delete app1/db
-
-# Восстановление
 cloudvault secret undelete app1/db
+
+# 11. Аудит (нужен admin/root)
+cloudvault login --token <root-token>
+cloudvault audit --limit 20
 ```
 
 ---
 
-## 4. Что необходимо добавить
+## 9. Примечания
 
-### 4.1 CLI-пакет (`app/cli/`)
-
-- `main.py` — точка входа, приложение `typer` (или `click`), регистрация подкоманд.
-- `client.py` — тонкая обёртка над REST API (httpx), формирует `Authorization: Bearer <token>`.
-- `config.py` — чтение/запись локального конфига и токенов.
-- `commands/` — по одному модулю на группу команд (`sys`, `auth`, `policies`, `approle`, `users`, `secrets`).
-
-### 4.2 HTTP-клиент
-
-- Библиотека `httpx` (уже используется в dev-зависимостях; перенести в основные).
-- Базовый URL из `CLOUDVAULT_ADDR` (по умолчанию `http://localhost:8000`).
-- Единая обработка ошибок (401/403/404/503 → понятные сообщения).
-
-### 4.3 Хранилище конфигурации и токенов
-
-- Файл `~/.cloudvault/config.json`:
-  - `addr` — адрес сервера;
-  - `master_key` — мастер-ключ (для `unseal`);
-  - `root_token` — root-токен;
-  - `token` — текущий JWT (после `login`/`approle login`).
-- Переменные окружения как альтернатива: `CLOUDVAULT_ADDR`, `CLOUDVAULT_TOKEN`.
-
-### 4.4 Точка входа
-
-- В `pyproject.toml` добавить:
-  ```toml
-  [project.scripts]
-  cloudvault = "app.cli.main:app"
-  ```
-- Зависимости: `typer` (или `click`), `httpx` (в основные).
-
----
-
-## 5. Куда (структура проекта)
-
-```
-CloudVoult/
-├── app/
-│   ├── cli/                      # ← НОВОЕ: CLI-клиент
-│   │   ├── __init__.py
-│   │   ├── main.py               # typer-приложение, точка входа
-│   │   ├── client.py             # HTTP-клиент (httpx)
-│   │   ├── config.py             # ~/.cloudvault/config.json
-│   │   └── commands/
-│   │       ├── __init__.py
-│   │       ├── sys.py            # init/unseal/seal/status
-│   │       ├── auth.py           # register/login/approle login
-│   │       ├── policies.py
-│   │       ├── approle.py
-│   │       ├── users.py
-│   │       └── secrets.py
-│   ├── business_logic/           # (существующее, не трогаем)
-│   ├── entrypoints/rest/         # (существующее, не трогаем)
-│   └── ...
-├── docs/
-│   ├── ComandCloudVoult.md       # curl-команды (ручное тестирование)
-│   └── CLIScenariosCloudVoult.md # этот документ
-├── pyproject.toml                # + typer/httpx, + [project.scripts]
-└── ...
-```
-
----
-
-## 6. Технические детали
-
-- **Фреймворк**: `typer` (типизированный, на базе `click`, хорошо сочетается с Pydantic/FastAPI).
-- **HTTP**: `httpx` (синхронный клиент для CLI).
-- **Аутентификация**: все токены (root и JWT) передаются в `Authorization: Bearer <token>`.
-- **Приоритет токена**: флаг `--token` > `CLOUDVAULT_TOKEN` > `~/.cloudvault/config.json`.
-- **Вывод**: JSON по умолчанию (`--format json|table`), человекочитаемые сообщения об ошибках.
-- **Безопасность**: `master_key`/`root_token` хранятся локально с правами `0600`; предупреждение при первом сохранении.
-
----
-
-## 7. Порядок реализации (предложение)
-
-1. `app/cli/config.py` — хранилище конфига/токенов.
-2. `app/cli/client.py` — HTTP-клиент.
-3. `app/cli/commands/sys.py` — `init/unseal/seal/status`.
-4. `app/cli/commands/auth.py` — `register/login/approle login`.
-5. `app/cli/commands/secrets.py` — `secret write/read/list/delete/undelete`.
-6. `app/cli/commands/policies.py`, `approle.py`, `users.py` — admin-команды.
-7. `app/cli/main.py` + `[project.scripts]` в `pyproject.toml`.
+- Мастер-ключ и root-токен показываются **один раз** при `init` — сохраните их.
+- После перезапуска сервера vault запломбирован — распломбируйте через `unseal`.
+- Токен хранится в `~/.cloudvault/config.json` (права `0600`).
+- Все команды, требующие прав, возвращают понятную ошибку (`HTTP 403: ...`).
+- Значения секретов в аудите не отображаются.

@@ -7,6 +7,7 @@ from app.const import PROJECT_NAME
 from app.entrypoints.rest.middleware.logging import LoggingMiddleware
 from app.entrypoints.rest.middleware.seal import SealMiddleware
 from app.entrypoints.rest.routes.v1.approle_router import router as approle_router
+from app.entrypoints.rest.routes.v1.audit_router import router as audit_router
 from app.entrypoints.rest.routes.v1.auth_router import router as auth_router
 from app.entrypoints.rest.routes.v1.policies_router import router as policies_router
 from app.entrypoints.rest.routes.v1.secrets_router import router as secrets_router
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
         description=f"TAG={app_config.TAG_VERSION}",
         docs_url="/docs",
         redoc_url="/redoc",
+        root_path=app_config.ROOT_PATH or "",
     )
 
     app.state.database_client = database_client
@@ -47,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(policies_router, prefix="/sys/policies")
     app.include_router(approle_router, prefix="/sys/approle")
     app.include_router(users_router, prefix="/sys/users")
+    app.include_router(audit_router, prefix="/sys/audit")
     app.include_router(web_router)
 
     return app

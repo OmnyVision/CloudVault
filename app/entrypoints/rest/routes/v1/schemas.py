@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoginRequest(BaseModel):
@@ -120,6 +120,8 @@ class UserResponse(BaseModel):
     policies: list[str]
     created_at: datetime
 
+    model_config = ConfigDict(from_attributes=True)
+
 
 class SecretWriteRequest(BaseModel):
     """Request model for writing a secret."""
@@ -156,3 +158,60 @@ class SecretListResponse(BaseModel):
     """Response model for listing secret keys."""
 
     keys: list[str]
+
+
+class SecretVersionInfo(BaseModel):
+    """Metadata for a single secret version."""
+
+    version: int
+    created_at: datetime | None = None
+    deleted_at: datetime | None = None
+    is_current: bool = False
+
+
+class SecretVersionsResponse(BaseModel):
+    """Response model for listing secret versions."""
+
+    path: str
+    current_version: int
+    is_deleted: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    versions: list[SecretVersionInfo]
+
+
+class SecretEntry(BaseModel):
+    """A secret in a list of secrets (metadata only, no values)."""
+
+    path: str
+    current_version: int
+    is_deleted: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class SecretEntriesResponse(BaseModel):
+    """Response model for listing secrets with metadata."""
+
+    items: list[SecretEntry]
+
+
+class PolicyUpdateRequest(BaseModel):
+    """Request model for updating a policy."""
+
+    rules: list[PolicyRule]
+
+
+class AuditLogResponse(BaseModel):
+    """Response model for an audit log entry."""
+
+    id: int
+    user_id: int | None = None
+    app_role_id: int | None = None
+    action: str
+    path: str | None = None
+    ip_address: str | None = None
+    status_code: int | None = None
+    timestamp: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)

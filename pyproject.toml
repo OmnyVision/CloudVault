@@ -1,3 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.uv]
+package = true
+
 [project]
 name = "cloudvoult"
 version = "0.1.0"
@@ -11,6 +21,7 @@ dependencies = [
     "cryptography>=50.0.0",
     "fastapi>=0.141.1",
     "greenlet>=3.1.0",
+    "httpx>=0.28.1",
     "jinja2>=3.1.0",
     "passlib>=1.7.4",
     "python-multipart>=0.0.9",
@@ -19,8 +30,12 @@ dependencies = [
     "python-jose>=3.5.0",
     "redis>=8.1.0",
     "sqlalchemy>=2.0.52",
+    "typer>=0.15.0",
     "uvicorn>=0.52.4",
 ]
+
+[project.scripts]
+cloudvault = "app.cli.main:app"
 
 
 [tool.ruff.format]
@@ -100,6 +115,11 @@ ignore = [
     "FBT002",
     "ERA001",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# typer/click CLI: framework-idiomatic patterns
+"app/cli/**" = ["B008", "FBT003", "EM102", "TRY003", "PLR2004", "SIM105"]
+
 [tool.basedpyright]
 # Отключаем предупреждения о частично неизвестных типах
 reportUnknownVariableType = "none"

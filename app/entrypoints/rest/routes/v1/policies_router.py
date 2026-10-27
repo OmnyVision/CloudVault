@@ -2,7 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.business_logic.policies import PolicyService
 from app.entrypoints.rest.dependencies import get_policy_service, require_admin
-from app.entrypoints.rest.routes.v1.schemas import PolicyCreateRequest, PolicyResponse
+from app.entrypoints.rest.routes.v1.schemas import (
+    PolicyCreateRequest,
+    PolicyResponse,
+    PolicyUpdateRequest,
+)
 from app.models.identity import Identity
 
 router = APIRouter(tags=["policies"])
@@ -28,6 +32,23 @@ async def list_policies(
     """List all policies (admin only)."""
     policies = await policy_service.list_policies()
     return [PolicyResponse(name=p.name, rules=p.rules) for p in policies]
+
+
+@router.put("/{name}", response_model=PolicyResponse)
+async def update_policy(
+    name: str,
+    request: PolicyUpdateRequest,
+    identity: Identity = Depends(require_admin),
+    policy_service: PolicyService = Depends(get_policy_service),
+) -> PolicyResponse:
+    """Update a policy's rules (admin only)."""
+    rules = [rule.model_dump() for rule in request.rules]
+    policy = await policy_service.update_policy(name, rules)
+    if not policy:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Policy not found"
+        )
+    return PolicyResponse(name=policy.name, rules=policy.rules)
 
 
 @router.get("/{name}", response_model=PolicyResponse)

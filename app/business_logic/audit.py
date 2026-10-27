@@ -1,6 +1,6 @@
 from datetime import datetime, UTC
 
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.identity import Identity
@@ -40,3 +40,10 @@ class AuditService:
             ),
         )
         await self._session.commit()
+
+    async def list_logs(self, limit: int = 200) -> list[AuditLog]:
+        """List the most recent audit log entries."""
+        result = await self._session.execute(
+            select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(limit)
+        )
+        return list(result.scalars().all())

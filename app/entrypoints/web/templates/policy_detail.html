@@ -3,7 +3,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h4 class="mb-0">Policy: {{ policy.name }}</h4>
-  <a class="btn btn-outline-secondary" href="/ui/policies">Back</a>
+  <a class="btn btn-outline-secondary" href="{{ ui_prefix }}/policies">Back</a>
 </div>
 
 <div class="row">
@@ -11,14 +11,14 @@
     <div class="card">
       <div class="card-header">Rules</div>
       <div class="card-body">
-        <form method="post" action="/ui/policies/{{ policy.name }}/update">
+        <form method="post" action="{{ ui_prefix }}/policies/{{ policy.name }}/update">
           <div class="mb-3">
             <textarea class="form-control font-monospace" name="rules" rows="8" required>{{ rules_text }}</textarea>
             <div class="form-text">One rule per line: <code>path:cap1,cap2</code></div>
           </div>
           <div class="d-flex gap-2">
             <button class="btn btn-primary" type="submit">Save</button>
-            <form method="post" action="/ui/policies/{{ policy.name }}/delete" class="d-inline">
+            <form method="post" action="{{ ui_prefix }}/policies/{{ policy.name }}/delete" class="d-inline">
               <button class="btn btn-outline-danger" type="submit">Delete</button>
             </form>
           </div>

@@ -28,6 +28,7 @@ class AppConfig(BaseSettings):
     ROOT_TOKEN: str | None = None
     AUTO_UNSEAL: bool = False
     MASTER_KEY: str | None = None
+    ROOT_PATH: str = ""
 
     model_config = SettingsConfigDict(
         env_prefix="APP_", env_file=ENV_FILE_PATH, extra="ignore"
