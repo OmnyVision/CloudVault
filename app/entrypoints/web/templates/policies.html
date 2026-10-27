@@ -1,55 +1,34 @@
 {% extends "base.html" %}
 {% block title %}Policies — CloudVault{% endblock %}
 {% block content %}
-<div class="row">
-  <div class="col-md-5">
-    <div class="card mb-4">
-      <div class="card-header">Create policy</div>
-      <div class="card-body">
-        <form method="post" action="/ui/policies/create">
-          <div class="mb-3">
-            <label class="form-label">Name</label>
-            <input class="form-control" type="text" name="name" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Rules (one per line: <code>path:read,write</code>)</label>
-            <textarea class="form-control" name="rules" rows="4" placeholder="secret/data/app1/*:read,write,delete&#10;secret/metadata/app1*:list" required></textarea>
-          </div>
-          <button class="btn btn-primary" type="submit">Create</button>
-        </form>
-      </div>
-    </div>
-  </div>
-  <div class="col-md-7">
-    <div class="card">
-      <div class="card-header">Policies</div>
-      <div class="card-body">
-        {% if policies %}
-        <table class="table table-sm">
-          <thead><tr><th>Name</th><th>Rules</th><th></th></tr></thead>
-          <tbody>
-          {% for p in policies %}
-            <tr>
-              <td>{{ p.name }}</td>
-              <td>
-                {% for r in p.rules %}
-                <span class="badge bg-secondary">{{ r.path }}: {{ r.capabilities | join(",") }}</span>
-                {% endfor %}
-              </td>
-              <td>
-                <form method="post" action="/ui/policies/{{ p.name }}/delete" class="d-inline">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
-                </form>
-              </td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        {% else %}
-        <p class="text-muted">No policies.</p>
-        {% endif %}
-      </div>
-    </div>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0">Policies</h4>
+  <a class="btn btn-primary" href="/ui/policies/create">Create policy</a>
+</div>
+<div class="card">
+  <div class="card-body">
+    {% if policies %}
+    <table class="table table-sm align-middle">
+      <thead><tr><th>Name</th><th>Rules</th><th></th></tr></thead>
+      <tbody>
+      {% for p in policies %}
+        <tr>
+          <td><a href="/ui/policies/{{ p.name }}">{{ p.name }}</a></td>
+          <td>
+            {% for r in p.rules %}
+            <span class="badge bg-secondary">{{ r.path }}: {{ r.capabilities | join(",") }}</span>
+            {% endfor %}
+          </td>
+          <td class="text-end">
+            <a class="btn btn-sm btn-outline-secondary" href="/ui/policies/{{ p.name }}">Open</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted">No policies.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

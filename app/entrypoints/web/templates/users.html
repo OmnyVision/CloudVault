@@ -1,88 +1,38 @@
 {% extends "base.html" %}
 {% block title %}Users — CloudVault{% endblock %}
 {% block content %}
-<div class="row">
-  <div class="col-md-5">
-    <div class="card mb-4">
-      <div class="card-header">Create user</div>
-      <div class="card-body">
-        <form method="post" action="/ui/users/create">
-          <div class="mb-3">
-            <label class="form-label">Username</label>
-            <input class="form-control" type="text" name="username" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Password</label>
-            <input class="form-control" type="password" name="password" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Admin</label>
-            <select class="form-select" name="is_admin">
-              <option value="false">No</option>
-              <option value="true">Yes</option>
-            </select>
-          </div>
-          <div class="mb-3">
-            <label class="form-label">Policies (comma-separated)</label>
-            <input class="form-control" type="text" name="policies" placeholder="app1-admin,app1-read">
-          </div>
-          <button class="btn btn-primary" type="submit">Create</button>
-        </form>
-      </div>
-    </div>
-  </div>
-  <div class="col-md-7">
-    <div class="card">
-      <div class="card-header">Users</div>
-      <div class="card-body">
-        {% if users %}
-        <table class="table table-sm">
-          <thead><tr><th>Username</th><th>Admin</th><th>Active</th><th>Policies</th><th></th></tr></thead>
-          <tbody>
-          {% for u in users %}
-            <tr>
-              <td>{{ u.username }}</td>
-              <td>{{ "yes" if u.is_admin else "no" }}</td>
-              <td>{{ "yes" if u.is_active else "no" }}</td>
-              <td>{{ u.policies | join(", ") }}</td>
-              <td>
-                <form method="post" action="/ui/users/{{ u.username }}/delete" class="d-inline">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
-                </form>
-              </td>
-            </tr>
-            <tr>
-              <td colspan="5">
-                <form method="post" action="/ui/users/{{ u.username }}/update" class="row g-2 align-items-center">
-                  <div class="col-auto">
-                    <select class="form-select form-select-sm" name="is_admin">
-                      <option value="false" {% if not u.is_admin %}selected{% endif %}>not admin</option>
-                      <option value="true" {% if u.is_admin %}selected{% endif %}>admin</option>
-                    </select>
-                  </div>
-                  <div class="col-auto">
-                    <select class="form-select form-select-sm" name="is_active">
-                      <option value="true" {% if u.is_active %}selected{% endif %}>active</option>
-                      <option value="false" {% if not u.is_active %}selected{% endif %}>blocked</option>
-                    </select>
-                  </div>
-                  <div class="col">
-                    <input class="form-control form-control-sm" type="text" name="policies" value="{{ u.policies | join(',') }}" placeholder="policies">
-                  </div>
-                  <div class="col-auto">
-                    <button class="btn btn-sm btn-outline-primary" type="submit">Update</button>
-                  </div>
-                </form>
-              </td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        {% else %}
-        <p class="text-muted">No users.</p>
-        {% endif %}
-      </div>
-    </div>
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0">Users</h4>
+  <a class="btn btn-primary" href="/ui/users/create">Create user</a>
+</div>
+<div class="card">
+  <div class="card-body">
+    {% if users %}
+    <table class="table table-sm align-middle">
+      <thead>
+        <tr><th>Username</th><th>Role</th><th>Status</th><th>Policies</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td><a href="/ui/users/{{ u.username }}">{{ u.username }}</a></td>
+          <td>
+            {% if u.is_admin %}<span class="badge bg-primary">Admin</span>{% else %}<span class="badge bg-secondary">User</span>{% endif %}
+          </td>
+          <td>
+            {% if u.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-danger">Blocked</span>{% endif %}
+          </td>
+          <td>{{ u.policies | join(", ") }}</td>
+          <td class="text-end">
+            <a class="btn btn-sm btn-outline-secondary" href="/ui/users/{{ u.username }}">Open</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="text-muted">No users.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
