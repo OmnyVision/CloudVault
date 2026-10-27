@@ -14,19 +14,26 @@ from app.business_logic.policies import PolicyService
 from app.business_logic.seal import SealService, seal_state
 from app.business_logic.secrets import SecretService
 from app.business_logic.services.users import UsersService
+from app.config.config import app_config
 from app.entrypoints.rest.dependencies import get_db
 from app.entrypoints.web.deps import COOKIE_NAME, get_identity, identity_from_token
 from app.models.identity import Identity
 from app.repositories.entities.tables import AuditLog, Secret
 from app.repositories.users import UsersRepository
 
+ROOT_PATH = app_config.ROOT_PATH.rstrip("/")
+UI_PREFIX = f"{ROOT_PATH}/ui" if ROOT_PATH else "/ui"
+
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.globals["ui_prefix"] = UI_PREFIX
+templates.env.globals["root_path"] = f"/{ROOT_PATH}" if ROOT_PATH else ""
 
 router = APIRouter(prefix="/ui")
 
 
-def _redirect(url: str, **params: str) -> RedirectResponse:
+def _redirect(path: str, **params: str) -> RedirectResponse:
+    url = f"{UI_PREFIX}{path}"
     if params:
         url = f"{url}?{urlencode(params)}"
     return RedirectResponse(url, status_code=303)
@@ -99,7 +106,7 @@ def _require_admin(request: Request) -> Identity | None:
 
 @router.get("")
 async def index() -> RedirectResponse:
-    return RedirectResponse("/ui/status", status_code=302)
+    return RedirectResponse(f"{UI_PREFIX}/status", status_code=302)
 
 
 @router.get("/status")
@@ -122,9 +129,9 @@ async def init(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     try:
         result = await SealService(db).init()
     except ValueError as exc:
-        return _redirect("/ui/status", error=str(exc))
+        return _redirect("/status", error=str(exc))
 
-    response = RedirectResponse("/ui/status", status_code=303)
+    response = RedirectResponse(f"{UI_PREFIX}/status", status_code=303)
     response.set_cookie(
         COOKIE_NAME, result["root_token"], httponly=True, samesite="lax"
     )
@@ -138,17 +145,17 @@ async def unseal(
     try:
         await SealService(db).unseal(key)
     except ValueError as exc:
-        return _redirect("/ui/status", error=str(exc))
-    return _redirect("/ui/status", msg="Vault unsealed")
+        return _redirect("/status", error=str(exc))
+    return _redirect("/status", msg="Vault unsealed")
 
 
 @router.post("/seal")
 async def seal(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = get_identity(request)
     if identity is None or not identity.is_admin:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
     await SealService(db).seal()
-    return _redirect("/ui/status", msg="Vault sealed")
+    return _redirect("/status", msg="Vault sealed")
 
 
 # --- Auth ---
@@ -158,7 +165,7 @@ async def seal(request: Request, db: AsyncSession = Depends(get_db)) -> object:
 async def login_page(request: Request) -> object:
     identity = get_identity(request)
     if identity is not None:
-        return RedirectResponse("/ui/status", status_code=302)
+        return RedirectResponse(f"{UI_PREFIX}/status", status_code=302)
     return templates.TemplateResponse(request, "login.html", _context(request))
 
 
@@ -172,21 +179,21 @@ async def login(
     try:
         token, ttl = await AuthService(db).login(username, password)
     except ValueError as exc:
-        return _redirect("/ui/login", error=str(exc))
-    return _set_cookie(_redirect("/ui/status"), token, ttl)
+        return _redirect("/login", error=str(exc))
+    return _set_cookie(_redirect("/status"), token, ttl)
 
 
 @router.post("/login-token")
 async def login_token(request: Request, token: str = Form(...)) -> object:
     identity = identity_from_token(token)
     if identity is None:
-        return _redirect("/ui/login", error="Invalid token")
-    return _set_cookie(_redirect("/ui/status"), token, 3600)
+        return _redirect("/login", error="Invalid token")
+    return _set_cookie(_redirect("/status"), token, 3600)
 
 
 @router.post("/logout")
 async def logout() -> RedirectResponse:
-    response = RedirectResponse("/ui/login", status_code=303)
+    response = RedirectResponse(f"{UI_PREFIX}/login", status_code=303)
     response.delete_cookie(COOKIE_NAME)
     return response
 
@@ -198,7 +205,7 @@ async def logout() -> RedirectResponse:
 async def secrets_page(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     policy_service = PolicyService(db)
     result = await db.execute(select(Secret).order_by(Secret.path))
@@ -222,7 +229,7 @@ async def secrets_page(request: Request, db: AsyncSession = Depends(get_db)) -> 
 async def secret_create_page(request: Request) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
     return templates.TemplateResponse(
         request, "secret_new.html", _context(request, identity)
     )
@@ -237,21 +244,21 @@ async def secret_create(
 ) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     try:
         parsed = json.loads(data)
         if not isinstance(parsed, dict):
             raise ValueError("data must be a JSON object")
     except (ValueError, json.JSONDecodeError) as exc:
-        return _redirect("/ui/secrets/create", error=f"Invalid JSON data: {exc}")
+        return _redirect("/secrets/create", error=f"Invalid JSON data: {exc}")
 
     try:
         await SecretService(db).write_secret(path, parsed, identity)
     except PermissionError as exc:
-        return _redirect("/ui/secrets/create", error=str(exc))
+        return _redirect("/secrets/create", error=str(exc))
 
-    return _redirect("/ui/secrets", msg=f"Secret '{path}' saved")
+    return _redirect("/secrets", msg=f"Secret '{path}' saved")
 
 
 @router.get("/secrets/{path:path}")
@@ -263,7 +270,7 @@ async def secret_detail(
 ) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     policy_service = PolicyService(db)
     can_read = await policy_service.check_permission(
@@ -295,7 +302,7 @@ async def secret_detail(
     try:
         info = await secret_service.list_versions(path, identity)
     except ValueError as exc:
-        return _redirect("/ui/secrets", error=str(exc))
+        return _redirect("/secrets", error=str(exc))
 
     data = None
     read_error = None
@@ -332,21 +339,21 @@ async def secret_update(
 ) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     try:
         parsed = json.loads(data)
         if not isinstance(parsed, dict):
             raise ValueError("data must be a JSON object")
     except (ValueError, json.JSONDecodeError) as exc:
-        return _redirect(f"/ui/secrets/{path}", error=f"Invalid JSON data: {exc}")
+        return _redirect(f"/secrets/{path}", error=f"Invalid JSON data: {exc}")
 
     try:
         await SecretService(db).write_secret(path, parsed, identity)
     except PermissionError as exc:
-        return _redirect(f"/ui/secrets/{path}", error=str(exc))
+        return _redirect(f"/secrets/{path}", error=str(exc))
 
-    return _redirect(f"/ui/secrets/{path}", msg=f"Secret '{path}' updated")
+    return _redirect(f"/secrets/{path}", msg=f"Secret '{path}' updated")
 
 
 @router.post("/secrets/{path:path}/delete")
@@ -357,16 +364,16 @@ async def secret_delete(
 ) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     try:
         await SecretService(db).delete_secret(path, identity)
     except PermissionError as exc:
-        return _redirect(f"/ui/secrets/{path}", error=str(exc))
+        return _redirect(f"/secrets/{path}", error=str(exc))
     except ValueError as exc:
-        return _redirect("/ui/secrets", error=str(exc))
+        return _redirect("/secrets", error=str(exc))
 
-    return _redirect(f"/ui/secrets/{path}", msg=f"Secret '{path}' deleted")
+    return _redirect(f"/secrets/{path}", msg=f"Secret '{path}' deleted")
 
 
 @router.post("/secrets/{path:path}/undelete")
@@ -377,16 +384,16 @@ async def secret_undelete(
 ) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     try:
         await SecretService(db).undelete_secret(path, identity)
     except PermissionError as exc:
-        return _redirect(f"/ui/secrets/{path}", error=str(exc))
+        return _redirect(f"/secrets/{path}", error=str(exc))
     except ValueError as exc:
-        return _redirect("/ui/secrets", error=str(exc))
+        return _redirect("/secrets", error=str(exc))
 
-    return _redirect(f"/ui/secrets/{path}", msg=f"Secret '{path}' restored")
+    return _redirect(f"/secrets/{path}", msg=f"Secret '{path}' restored")
 
 
 @router.post("/secrets/{path:path}/versions/{version}/undelete")
@@ -398,16 +405,16 @@ async def secret_version_undelete(
 ) -> object:
     identity = _require_identity(request)
     if identity is None:
-        return _redirect("/ui/login", error="Please login")
+        return _redirect("/login", error="Please login")
 
     try:
         await SecretService(db).undelete_secret(path, identity, version)
     except PermissionError as exc:
-        return _redirect(f"/ui/secrets/{path}", error=str(exc))
+        return _redirect(f"/secrets/{path}", error=str(exc))
     except ValueError as exc:
-        return _redirect(f"/ui/secrets/{path}", error=str(exc))
+        return _redirect(f"/secrets/{path}", error=str(exc))
 
-    return _redirect(f"/ui/secrets/{path}", msg=f"Version {version} restored")
+    return _redirect(f"/secrets/{path}", msg=f"Version {version} restored")
 
 
 # --- Policies ---
@@ -417,7 +424,7 @@ async def secret_version_undelete(
 async def policies_page(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     policies = await PolicyService(db).list_policies()
     return templates.TemplateResponse(
@@ -429,7 +436,7 @@ async def policies_page(request: Request, db: AsyncSession = Depends(get_db)) ->
 async def policy_create_page(request: Request) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
     return templates.TemplateResponse(
         request, "policy_new.html", _context(request, identity)
     )
@@ -444,10 +451,10 @@ async def policy_create(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     await PolicyService(db).create_policy(name, _parse_rules(rules))
-    return _redirect("/ui/policies", msg=f"Policy '{name}' created")
+    return _redirect("/policies", msg=f"Policy '{name}' created")
 
 
 @router.get("/policies/{name}")
@@ -458,11 +465,11 @@ async def policy_detail(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     policy = await PolicyService(db).get_policy(name)
     if not policy:
-        return _redirect("/ui/policies", error="Policy not found")
+        return _redirect("/policies", error="Policy not found")
 
     return templates.TemplateResponse(
         request,
@@ -485,10 +492,10 @@ async def policy_update(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     await PolicyService(db).update_policy(name, _parse_rules(rules))
-    return _redirect(f"/ui/policies/{name}", msg=f"Policy '{name}' updated")
+    return _redirect(f"/policies/{name}", msg=f"Policy '{name}' updated")
 
 
 @router.post("/policies/{name}/delete")
@@ -499,10 +506,10 @@ async def policy_delete(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     await PolicyService(db).delete_policy(name)
-    return _redirect("/ui/policies", msg=f"Policy '{name}' deleted")
+    return _redirect("/policies", msg=f"Policy '{name}' deleted")
 
 
 # --- Users ---
@@ -512,7 +519,7 @@ async def policy_delete(
 async def users_page(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     users = await UsersService(UsersRepository(db)).list_users()
     return templates.TemplateResponse(
@@ -524,7 +531,7 @@ async def users_page(request: Request, db: AsyncSession = Depends(get_db)) -> ob
 async def user_create_page(request: Request) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
     return templates.TemplateResponse(
         request, "user_new.html", _context(request, identity)
     )
@@ -541,7 +548,7 @@ async def user_create(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     try:
         await UsersService(UsersRepository(db)).create_user(
@@ -551,9 +558,9 @@ async def user_create(
             policies=_parse_list(policies),
         )
     except ValueError as exc:
-        return _redirect("/ui/users/create", error=str(exc))
+        return _redirect("/users/create", error=str(exc))
 
-    return _redirect("/ui/users", msg=f"User '{username}' created")
+    return _redirect("/users", msg=f"User '{username}' created")
 
 
 @router.get("/users/{username}")
@@ -564,11 +571,11 @@ async def user_detail(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     user = await UsersService(UsersRepository(db)).get_user(username)
     if not user:
-        return _redirect("/ui/users", error="User not found")
+        return _redirect("/users", error="User not found")
 
     return templates.TemplateResponse(
         request,
@@ -593,7 +600,7 @@ async def user_update(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     await UsersService(UsersRepository(db)).update_user(
         username,
@@ -601,7 +608,7 @@ async def user_update(
         is_active=is_active == "true",
         policies=_parse_list(policies),
     )
-    return _redirect(f"/ui/users/{username}", msg=f"User '{username}' updated")
+    return _redirect(f"/users/{username}", msg=f"User '{username}' updated")
 
 
 @router.post("/users/{username}/delete")
@@ -612,10 +619,10 @@ async def user_delete(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     await UsersService(UsersRepository(db)).delete_user(username)
-    return _redirect("/ui/users", msg=f"User '{username}' deleted")
+    return _redirect("/users", msg=f"User '{username}' deleted")
 
 
 # --- AppRoles ---
@@ -625,7 +632,7 @@ async def user_delete(
 async def approles_page(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     roles = await AppRoleService(db).list_roles()
     return templates.TemplateResponse(
@@ -637,7 +644,7 @@ async def approles_page(request: Request, db: AsyncSession = Depends(get_db)) ->
 async def approle_create_page(request: Request) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
     return templates.TemplateResponse(
         request, "approle_new.html", _context(request, identity)
     )
@@ -653,7 +660,7 @@ async def approle_create(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     role, secret_id = await AppRoleService(db).create_role(
         name, token_ttl, _parse_list(policies)
@@ -678,11 +685,11 @@ async def approle_detail(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     role = await AppRoleService(db).get_role_by_name(name)
     if not role:
-        return _redirect("/ui/approles", error="AppRole not found")
+        return _redirect("/approles", error="AppRole not found")
 
     return templates.TemplateResponse(
         request,
@@ -699,10 +706,10 @@ async def approle_delete(
 ) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     await AppRoleService(db).delete_role(name)
-    return _redirect("/ui/approles", msg=f"AppRole '{name}' deleted")
+    return _redirect("/approles", msg=f"AppRole '{name}' deleted")
 
 
 # --- Audit ---
@@ -712,7 +719,7 @@ async def approle_delete(
 async def audit_page(request: Request, db: AsyncSession = Depends(get_db)) -> object:
     identity = _require_admin(request)
     if identity is None:
-        return _redirect("/ui/login", error="Admin privileges required")
+        return _redirect("/login", error="Admin privileges required")
 
     result = await db.execute(
         select(AuditLog).order_by(AuditLog.timestamp.desc()).limit(200)

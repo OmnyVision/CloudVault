@@ -24,6 +24,7 @@ services:
       APP_SECRET_KEY: "your-secret-key-here-change-in-production"
       APP_ALGORITHM: "HS256"
       APP_ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      # APP_ROOT_PATH: "/vault"  # custom mount path (see Docker/nginx.conf)
     depends_on:
       postgres:
         condition: service_healthy

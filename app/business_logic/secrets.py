@@ -162,6 +162,34 @@ class SecretService:
             ],
         }
 
+    async def list_secret_entries(self, prefix: str, identity: Identity) -> list[dict]:
+        """List secrets (with metadata) readable by the identity, filtered by prefix."""
+        result = await self._session.execute(select(Secret).order_by(Secret.path))
+        secrets = result.scalars().all()
+
+        entries: list[dict] = []
+        for secret in secrets:
+            if prefix and not secret.path.startswith(prefix):
+                continue
+            if not await self._policy_service.check_permission(
+                identity, f"secret/data/{secret.path}", "read"
+            ):
+                continue
+            entries.append(
+                {
+                    "path": secret.path,
+                    "current_version": secret.current_version,
+                    "is_deleted": secret.is_deleted,
+                    "created_at": secret.created_at,
+                    "updated_at": secret.updated_at,
+                }
+            )
+
+        await self._audit_service.log(
+            identity, "secret_list", f"secret/data/{prefix}", status_code=200
+        )
+        return entries
+
     async def delete_secret(self, path: str, identity: Identity) -> None:
         """Soft-delete the current version of a secret."""
         policy_path = f"secret/data/{path}"

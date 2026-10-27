@@ -3,8 +3,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.business_logic.secrets import SecretService
 from app.entrypoints.rest.dependencies import get_current_identity, get_secret_service
 from app.entrypoints.rest.routes.v1.schemas import (
+    SecretEntriesResponse,
     SecretListResponse,
     SecretReadResponse,
+    SecretVersionsResponse,
     SecretWriteRequest,
     SecretWriteResponse,
 )
@@ -98,6 +100,38 @@ async def undelete_secret(
         ) from exc
 
     return {"path": path, "restored": True}
+
+
+@router.get("/versions/{path:path}", response_model=SecretVersionsResponse)
+async def list_versions(
+    path: str,
+    identity: Identity = Depends(get_current_identity),
+    secret_service: SecretService = Depends(get_secret_service),
+) -> SecretVersionsResponse:
+    """List all versions of a secret with their metadata."""
+    try:
+        result = await secret_service.list_versions(path, identity)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+
+    return SecretVersionsResponse(**result)
+
+
+@router.get("/list", response_model=SecretEntriesResponse)
+async def list_secret_entries(
+    prefix: str = Query(default=""),
+    identity: Identity = Depends(get_current_identity),
+    secret_service: SecretService = Depends(get_secret_service),
+) -> SecretEntriesResponse:
+    """List readable secrets (with metadata) filtered by prefix."""
+    entries = await secret_service.list_secret_entries(prefix, identity)
+    return SecretEntriesResponse(items=entries)
 
 
 @router.get("/metadata/{path:path}", response_model=SecretListResponse)

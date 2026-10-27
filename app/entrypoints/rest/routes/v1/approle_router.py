@@ -50,6 +50,26 @@ async def list_approles(
     ]
 
 
+@router.get("/{name}", response_model=AppRoleResponse)
+async def get_approle(
+    name: str,
+    identity: Identity = Depends(require_admin),
+    approle_service: AppRoleService = Depends(get_approle_service),
+) -> AppRoleResponse:
+    """Get an AppRole by name (admin only)."""
+    role = await approle_service.get_role_by_name(name)
+    if not role:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="AppRole not found"
+        )
+    return AppRoleResponse(
+        name=role.name,
+        role_id=role.role_id,
+        token_ttl=role.token_ttl,
+        policies=role.policies,
+    )
+
+
 @router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_approle(
     name: str,

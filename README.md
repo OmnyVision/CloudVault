@@ -1,6 +1,6 @@
 # CloudVault
 
-Self-hosted secret manager on Python (FastAPI + SQLAlchemy + PostgreSQL). An analog of HashiCorp Vault with a simplified architecture.
+Self-hosted secret manager on Python (FastAPI + SQLAlchemy + PostgreSQL).
 
 ## Features
 
@@ -25,7 +25,12 @@ Create `.env` in the project root:
 APP_PG_DSN="postgresql+asyncpg://cloud_voult:mXEXD@localhost:5435/cloud_voult"
 APP_SECRET_KEY="your-secret-key-here-change-in-production"
 APP_ALGORITHM="HS256"
+# APP_ROOT_PATH="/vault"  # optional: serve the UI under a custom path
 ```
+
+> `APP_ROOT_PATH` mounts the web UI under a custom prefix (e.g. `/vault/ui`).
+> The REST API stays at `/sys`, `/auth`, `/secret`. See `Docker/nginx.conf` for the
+> matching reverse-proxy config.
 
 ### 2. Database
 
@@ -177,6 +182,22 @@ uv run pytest tests/ -v
 
 A server-rendered admin interface is available at `http://localhost:8000/ui`
 (status/seal, login, secrets, policies, users, approles, audit).
+
+## CLI
+
+A command-line client `cloudvault` mirrors the UI. Full reference:
+`docs/CLIScenariosCloudVoult.md`.
+
+```bash
+uv run cloudvault --help
+uv run cloudvault --addr http://localhost:8000 status
+```
+
+When running via Docker Compose, point the CLI at the nginx frontend (port 80):
+
+```bash
+uv run cloudvault --addr http://localhost status
+```
 
 ## Docker Compose
 
