@@ -82,6 +82,9 @@ class SecretService:
         if not secret:
             msg = f"Secret not found: {path}"
             raise ValueError(msg)
+        if secret.expires_at and secret.expires_at < datetime.utcnow():
+            msg = f"Secret expired: {path}"
+            raise ValueError(msg)
 
         target_version = version if version is not None else secret.current_version
         secret_version = await self._secret_repo.get_version(secret.id, target_version)
@@ -143,6 +146,8 @@ class SecretService:
         entries: list[dict] = []
         for secret in secrets:
             if prefix and not secret.path.startswith(prefix):
+                continue
+            if secret.expires_at and secret.expires_at < datetime.utcnow():
                 continue
             if not await self._policy_service.check_permission(
                 identity, f"secret/data/{secret.path}", "read"

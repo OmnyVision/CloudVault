@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_logic.approle import AppRoleService
@@ -49,7 +50,7 @@ async def get_current_identity(
 
     try:
         return AuthService.verify_token(token)
-    except Exception:
+    except JWTError, ValueError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

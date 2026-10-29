@@ -1,8 +1,7 @@
 # CloudVault CLI — Справочник команд и сценарии
 
-> CLI-клиент `cloudvault`. Позволяет делать из командной строки
-> всё то же, что и через веб-интерфейс (`/ui`): seal/unseal, аутентификация,
-> секреты, политики, пользователи, AppRole и аудит.
+> CLI-клиент `cloudvault`. Позволяет делать из командной строки:
+> seal/unseal, аутентификация, секреты, политики, пользователи, AppRole и аудит.
 
 ---
 
@@ -32,16 +31,13 @@ export CLOUDVAULT_ADDR="http://localhost:8000"
 
 ### Работа с Docker Compose
 
-Если стек поднят через `docker compose up -d`, наружу смотрит только nginx-фронтенд
-(порт `80`), а backend работает внутри docker-сети. Поэтому CLI (запускаемый на хосте)
-нужно направить на `http://localhost`:
+Если стек поднят через `docker compose up -d`, backend доступен на хосте на порту `8000`.
+CLI (запускаемый на хосте) направляется на `http://localhost:8000`:
 
 ```bash
-export CLOUDVAULT_ADDR="http://localhost"
+export CLOUDVAULT_ADDR="http://localhost:8000"
 cloudvault status
 ```
-
-Далее все команды работают как обычно — nginx проксирует запросы на backend.
 
 ---
 

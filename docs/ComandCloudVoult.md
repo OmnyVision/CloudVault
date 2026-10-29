@@ -102,13 +102,14 @@ curl -s -w "\nHTTP: %{http_code}\n" -X POST http://127.0.0.1:8000/sys/unseal \
 
 ## 2. Пользователи (userpass)
 
-### 2.1 Саморегистрация
+### 2.1 Создание пользователя (admin)
 
 ```bash
-curl -s -w "\nHTTP: %{http_code}\n" -X POST http://127.0.0.1:8000/auth/register \
+curl -s -w "\nHTTP: %{http_code}\n" -X POST http://127.0.0.1:8000/sys/users \
+  -H "Authorization: Bearer $ROOT_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"username":"alice","password":"alice123"}' | jq .
-# -> HTTP: 201, {"id":1,"username":"alice","created_at":"..."}
+# -> HTTP: 201, {"id":1,"username":"alice","is_active":true,...}
 ```
 
 ### 2.2 Логин
@@ -492,7 +493,7 @@ asyncio.run(check())
 "
 ```
 
-Ожидаемый результат — список действий (`login`, `user_register`, `policy_create`,
+Ожидаемый результат — список действий (`login`, `user_create`, `policy_create`,
 `secret_create`, `secret_read`, `secret_delete`, `secret_undelete`, `permission_denied` и т.д.)
 с кодами статусов. **Значения секретов в аудите отсутствуют** (только путь).
 

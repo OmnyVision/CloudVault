@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 import bcrypt
 
 if TYPE_CHECKING:
-    from app.models.response.users import User
+    from app.repositories.entities.tables import User
     from app.repositories.users import UsersRepository
 
 

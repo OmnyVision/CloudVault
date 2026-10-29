@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.business_logic.policies import PolicyService
 from app.entrypoints.rest.dependencies import get_policy_service, require_admin
-from app.entrypoints.rest.routes.v1.schemas import (
+from app.entrypoints.rest.schemas import (
     PolicyCreateRequest,
     PolicyResponse,
     PolicyUpdateRequest,

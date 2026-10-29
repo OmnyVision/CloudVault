@@ -1,9 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import hmac
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_logic.seal import seal_state
+from app.config.config import app_config
 from app.entrypoints.rest.dependencies import get_db, get_seal_service, require_admin
-from app.entrypoints.rest.routes.v1.schemas import InitResponse, UnsealRequest
+from app.entrypoints.rest.rate_limit import unseal_limiter
+from app.entrypoints.rest.schemas import InitResponse, UnsealRequest
 from app.models.identity import Identity
 
 router = APIRouter(tags=["sys"])
@@ -20,8 +24,20 @@ async def health() -> dict:
 
 
 @router.post("/init", response_model=InitResponse, status_code=status.HTTP_201_CREATED)
-async def init(db: AsyncSession = Depends(get_db)) -> InitResponse:
+async def init(
+    db: AsyncSession = Depends(get_db),
+    x_init_token: str | None = Header(default=None, alias="X-Init-Token"),
+) -> InitResponse:
     """Initialize the vault, returning the master key and root token once."""
+    if app_config.INIT_TOKEN:
+        if not x_init_token or not hmac.compare_digest(
+            x_init_token, app_config.INIT_TOKEN
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid init token",
+            )
+
     try:
         result = await get_seal_service(db).init()
     except ValueError as exc:
@@ -32,7 +48,11 @@ async def init(db: AsyncSession = Depends(get_db)) -> InitResponse:
 
 
 @router.post("/unseal")
-async def unseal(request: UnsealRequest, db: AsyncSession = Depends(get_db)) -> dict:
+async def unseal(
+    request: UnsealRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(unseal_limiter),
+) -> dict:
     """Unseal the vault with the master key."""
     try:
         return await get_seal_service(db).unseal(request.key)

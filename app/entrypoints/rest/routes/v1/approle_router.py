@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.business_logic.approle import AppRoleService
 from app.entrypoints.rest.dependencies import get_approle_service, require_admin
-from app.entrypoints.rest.routes.v1.schemas import (
+from app.entrypoints.rest.schemas import (
     AppRoleCreateRequest,
     AppRoleCreateResponse,
     AppRoleResponse,

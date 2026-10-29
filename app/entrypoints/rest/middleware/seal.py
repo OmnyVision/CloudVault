@@ -12,14 +12,6 @@ ALLOWED_WHEN_SEALED = {
     "/docs",
     "/redoc",
     "/openapi.json",
-    # UI bootstrap pages (init/unseal/login must work while sealed)
-    "/ui",
-    "/ui/status",
-    "/ui/init",
-    "/ui/unseal",
-    "/ui/login",
-    "/ui/login-token",
-    "/ui/logout",
 }
 
 
