@@ -11,10 +11,9 @@ Self-hosted менеджер секретов на Python (FastAPI + SQLAlchemy 
 - **KV v2 версионирование** — каждое обновление создаёт новую версию; мягкое удаление и восстановление
 - **Именованные RBAC-политики** — wildcard-пути через `fnmatch` с правами `read/write/delete/list`
 - **Аудит** — все действия записываются с кодами статусов
-- **Web UI** — серверный интерфейс администратора (Jinja2 + Bootstrap) на `/ui`
 - **CLI** — консольный клиент `cloudvault`
 - **Alembic-миграции** — поддержка асинхронных миграций
-- **Docker Compose** — локальный запуск одной командой (postgres + backend + nginx)
+- **Docker Compose** — локальный запуск одной командой (postgres + backend)
 
 ## Быстрый старт
 
@@ -25,13 +24,8 @@ Self-hosted менеджер секретов на Python (FastAPI + SQLAlchemy 
 ```bash
 APP_PG_DSN="postgresql+asyncpg://cloud_voult:mXEXD@localhost:5435/cloud_voult"
 APP_SECRET_KEY="your-secret-key-here-change-in-production"
-APP_ALGORITHM="HS256"
-# APP_ROOT_PATH="/vault"  # опционально: смонтировать UI под своим путём
+# APP_INIT_TOKEN="change-me"  # опционально: защищает /sys/init
 ```
-
-> `APP_ROOT_PATH` монтирует веб-интерфейс под произвольный префикс (например `/vault/ui`).
-> REST API остаётся на `/sys`, `/auth`, `/secret`. Смотрите `Docker/nginx.conf` для
-> настройки reverse-proxy.
 
 ### 2. База данных
 
@@ -80,17 +74,16 @@ curl -X POST http://localhost:8000/sys/unseal \
 curl http://localhost:8000/sys/health
 ```
 
-**Регистрация / вход**
+**Вход**
 
 ```bash
-curl -X POST http://localhost:8000/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"alice","password":"strong_password"}'
-
 curl -X POST http://localhost:8000/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"alice","password":"strong_password"}'
 ```
+
+> Пользователи создаются только администратором через `cloudvault user create`
+> (или `POST /sys/users`).
 
 **Создание политики (root-токен)**
 
@@ -170,10 +163,10 @@ app/
 │   │       ├── approle_router.py
 │   │       ├── users_router.py
 │   │       └── audit_router.py
-│   └── web/              # Web UI (Jinja2 + Bootstrap)
-│       ├── deps.py       # аутентификация через cookie
-│       ├── routes.py     # страницы и формы /ui/*
-│       └── templates/    # Jinja2-шаблоны
+├── cli/                  # CLI-клиент
+│   ├── main.py           # команды (typer)
+│   ├── client.py         # HTTP-клиент
+│   └── config.py         # хранение токена/адреса
 ├── models/
 │   ├── identity.py       # Identity dataclass
 │   └── response/         # Модели ответов
@@ -191,14 +184,9 @@ app/
 uv run pytest tests/ -v
 ```
 
-## Web UI
-
-Серверный интерфейс администратора доступен на `http://localhost:8000/ui`
-(status/seal, login, secrets, policies, users, approles, audit).
-
 ## CLI
 
-Консольный клиент `cloudvault` повторяет возможности UI. Полный справочник —
+Консольный клиент `cloudvault` — основной интерфейс управления. Полный справочник —
 `docs/CLIScenariosCloudVoult.md`.
 
 ```bash
@@ -206,25 +194,18 @@ uv run cloudvault --help
 uv run cloudvault --addr http://localhost:8000 status
 ```
 
-При запуске через Docker Compose указывайте адрес nginx-фронтенда (порт 80):
-
-```bash
-uv run cloudvault --addr http://localhost status
-```
-
 ## Docker Compose
 
-Запуск всего стека (PostgreSQL + backend + nginx frontend):
+Запуск всего стека (PostgreSQL + backend):
 
 ```bash
 docker compose up -d
 ```
 
-- Frontend (nginx) доступен на `http://localhost` (порт 80).
-- Backend (FastAPI) работает внутри сети на порту 8000.
+- Backend (FastAPI) доступен на `http://localhost:8000`.
 - Миграции применяются автоматически при старте backend.
 
-Dockerfile'ы находятся в `Docker/` (`Dockerfile.backend`, `Dockerfile.frontend`).
+Dockerfile находится в `Docker/Dockerfile.backend`.
 
 ## Примечания по безопасности
 

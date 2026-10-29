@@ -25,13 +25,17 @@ class Client:
         path: str,
         json: dict | None = None,
         params: dict | None = None,
+        headers: dict | None = None,
     ) -> dict | list | None:
         """Perform a request and return parsed JSON (or None for 204)."""
+        merged_headers = self._headers()
+        if headers:
+            merged_headers.update(headers)
         try:
             resp = httpx.request(
                 method,
                 f"{self.addr}{path}",
-                headers=self._headers(),
+                headers=merged_headers,
                 json=json,
                 params=params,
             )
@@ -47,7 +51,7 @@ class Client:
                     if isinstance(body, dict)
                     else resp.text
                 )
-            except (ValueError, AttributeError):
+            except ValueError, AttributeError:
                 detail = resp.text
             msg = f"HTTP {resp.status_code}: {detail}"
             raise CloudVaultError(msg)

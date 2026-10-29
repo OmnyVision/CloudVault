@@ -11,6 +11,8 @@ from app.models.identity import Identity
 from app.repositories.app_roles import AppRoleRepository
 from app.repositories.users import UsersRepository
 
+JWT_ALGORITHM = "HS256"
+
 
 class AuthService:
     """Authentication service for userpass, AppRole and JWT verification."""
@@ -118,7 +120,7 @@ class AuthService:
         return jwt.encode(
             payload,
             app_config.SECRET_KEY or "",
-            algorithm=app_config.ALGORITHM or "HS256",
+            algorithm=JWT_ALGORITHM,
         )
 
     @staticmethod
@@ -127,7 +129,7 @@ class AuthService:
         payload = jwt.decode(
             token,
             app_config.SECRET_KEY or "",
-            algorithms=[app_config.ALGORITHM or "HS256"],
+            algorithms=[JWT_ALGORITHM],
         )
         subject = payload.get("sub")
         if subject is None:

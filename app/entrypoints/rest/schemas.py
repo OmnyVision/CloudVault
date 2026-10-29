@@ -10,13 +10,6 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class RegisterRequest(BaseModel):
-    """Request model for user registration."""
-
-    username: str
-    password: str
-
-
 class AppRoleLoginRequest(BaseModel):
     """Request model for AppRole login."""
 

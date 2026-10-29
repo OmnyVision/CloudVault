@@ -90,9 +90,14 @@ def status() -> None:
 
 
 @app.command("init")
-def init() -> None:
+def init(
+    init_token: str = typer.Option(
+        None, "--init-token", help="Init token (required if APP_INIT_TOKEN is set)."
+    ),
+) -> None:
     """Initialize the vault; prints the master key and root token (once)."""
-    result = _client().request("POST", "/sys/init")
+    headers = {"X-Init-Token": init_token} if init_token else None
+    result = _client().request("POST", "/sys/init", headers=headers)
     config.set_token(result["root_token"])
     typer.echo("Master key (save it — shown only once):")
     for key in result["keys"]:

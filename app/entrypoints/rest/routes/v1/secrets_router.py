@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.business_logic.secrets import SecretService
 from app.entrypoints.rest.dependencies import get_current_identity, get_secret_service
-from app.entrypoints.rest.routes.v1.schemas import (
+from app.entrypoints.rest.schemas import (
     SecretEntriesResponse,
     SecretListResponse,
     SecretReadResponse,

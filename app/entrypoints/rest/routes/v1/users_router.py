@@ -7,7 +7,7 @@ from app.entrypoints.rest.dependencies import (
     get_users_service,
     require_admin,
 )
-from app.entrypoints.rest.routes.v1.schemas import (
+from app.entrypoints.rest.schemas import (
     UserCreateRequest,
     UserResponse,
     UserUpdateRequest,

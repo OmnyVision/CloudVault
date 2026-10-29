@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.entrypoints.rest.dependencies import get_audit_service, get_db, require_admin
-from app.entrypoints.rest.routes.v1.schemas import AuditLogResponse
+from app.entrypoints.rest.schemas import AuditLogResponse
 from app.models.identity import Identity
 
 router = APIRouter(tags=["audit"])

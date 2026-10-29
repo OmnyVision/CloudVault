@@ -1,49 +1,22 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.entrypoints.rest.dependencies import (
-    get_audit_service,
-    get_auth_service,
-    get_db,
-    get_users_service,
-)
-from app.entrypoints.rest.routes.v1.schemas import (
+from app.entrypoints.rest.dependencies import get_auth_service, get_db
+from app.entrypoints.rest.rate_limit import login_limiter
+from app.entrypoints.rest.schemas import (
     AppRoleLoginRequest,
     LoginRequest,
-    RegisterRequest,
     TokenResponse,
 )
-from app.models.identity import Identity
 
 router = APIRouter(tags=["auth"])
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(
-    request: RegisterRequest, db: AsyncSession = Depends(get_db)
-) -> dict:
-    """Register a new user (self-registration, non-admin)."""
-    try:
-        user = await get_users_service(db).create_user(
-            request.username, request.password
-        )
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
-
-    await get_audit_service(db).log(
-        Identity(kind="user", subject=f"user:{user.id}", user_id=user.id),
-        "user_register",
-        "/auth/register",
-        status_code=201,
-    )
-    return {"id": user.id, "username": user.username, "created_at": user.created_at}
-
-
 @router.post("/login", response_model=TokenResponse)
 async def login(
-    request: LoginRequest, db: AsyncSession = Depends(get_db)
+    request: LoginRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(login_limiter),
 ) -> TokenResponse:
     """Authenticate a user and return a JWT access token."""
     try:
@@ -64,6 +37,7 @@ async def login(
 async def approle_login(
     request: AppRoleLoginRequest,
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(login_limiter),
 ) -> TokenResponse:
     """Authenticate an AppRole and return a JWT access token."""
     try:

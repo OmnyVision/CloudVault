@@ -1,5 +1,4 @@
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.repositories.database import database_client
 from app.config.config import app_config
@@ -13,7 +12,6 @@ from app.entrypoints.rest.routes.v1.policies_router import router as policies_ro
 from app.entrypoints.rest.routes.v1.secrets_router import router as secrets_router
 from app.entrypoints.rest.routes.v1.sys_router import router as sys_router
 from app.entrypoints.rest.routes.v1.users_router import router as users_router
-from app.entrypoints.web.routes import router as web_router
 
 
 def create_app() -> FastAPI:
@@ -22,19 +20,9 @@ def create_app() -> FastAPI:
         description=f"TAG={app_config.TAG_VERSION}",
         docs_url="/docs",
         redoc_url="/redoc",
-        root_path=app_config.ROOT_PATH or "",
     )
 
     app.state.database_client = database_client
-
-    # CORS
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
     # Logging middleware
     app.add_middleware(LoggingMiddleware)
@@ -50,6 +38,5 @@ def create_app() -> FastAPI:
     app.include_router(approle_router, prefix="/sys/approle")
     app.include_router(users_router, prefix="/sys/users")
     app.include_router(audit_router, prefix="/sys/audit")
-    app.include_router(web_router)
 
     return app
