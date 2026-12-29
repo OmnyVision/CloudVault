@@ -3,33 +3,35 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-cloud_voult}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mXEXD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-cloud_voult}
-    ports:
-      - "5435:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cloud_voult -d cloud_voult"]
-      interval: 5s
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
       timeout: 5s
-      retries: 5
+      retries: 20
 
   backend:
-    build:
-      context: .
-      dockerfile: Docker/Dockerfile.backend
+    image: ${CLOUDVAULT_IMAGE:-cloudvault:local}
+    pull_policy: never
     environment:
-      APP_PG_DSN: "postgresql+asyncpg://${POSTGRES_USER:-cloud_voult}:${POSTGRES_PASSWORD:-mXEXD}@postgres:5432/${POSTGRES_DB:-cloud_voult}"
-      APP_SECRET_KEY: "${APP_SECRET_KEY:-your-secret-key-here-change-in-production}"
-      APP_ACCESS_TOKEN_EXPIRE_MINUTES: "60"
-      # APP_INIT_TOKEN: "change-me"  # protects /sys/init when set
+      APP_PG_DSN: postgresql+asyncpg://${POSTGRES_USER:-cloud_voult}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cloud_voult}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY}
+      APP_INIT_TOKEN: ${APP_INIT_TOKEN:?Set APP_INIT_TOKEN}
+      APP_ACCESS_TOKEN_EXPIRE_MINUTES: ${APP_ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      APP_AUTO_UNSEAL: "false"
     depends_on:
       postgres:
         condition: service_healthy
     ports:
-      - "8000:8000"
-    command: sh -c "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      - "127.0.0.1:${CLOUDVAULT_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, http.client as h; c=h.HTTPConnection('127.0.0.1',8000,timeout=3); c.request('GET','/sys/health'); sys.exit(c.getresponse().status!=200)"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
 
 volumes:
   postgres_data:

@@ -138,3 +138,9 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/app", "/migrations", "/alembic.ini", "/README.md",
+    "/pyproject.toml", "/uv.lock", "/LICENSE",
+]
