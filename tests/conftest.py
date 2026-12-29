@@ -7,10 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.pool import NullPool
 
 from app.business_logic.auth import AuthService
-from app.repositories.database import DatabaseClient, database_client
 from app.entrypoints.rest.app import create_app
 from app.entrypoints.rest.dependencies import get_db
-from app.repositories.entities.tables import AuditLog, Policy, Secret, SecretVersion, User
+from app.repositories.database import DatabaseClient, database_client
+from app.repositories.entities.tables import (
+    AuditLog,
+    Policy,
+    Secret,
+    SecretVersion,
+    User,
+)
 
 
 @pytest_asyncio.fixture(loop_scope="session")

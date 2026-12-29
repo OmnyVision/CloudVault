@@ -1,8 +1,7 @@
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories.entities.tables import AuditLog, Policy, Secret, User
+from app.repositories.entities.tables import AuditLog, Policy, User
 
 
 class TestHealth:
@@ -212,6 +211,7 @@ class TestAudit:
 
         # Check audit log in DB
         from sqlalchemy import select
+
         result = await db_session.execute(
             select(AuditLog).where(AuditLog.path == "audit/test"),
         )

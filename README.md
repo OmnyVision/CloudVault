@@ -1,219 +1,79 @@
-# CloudVault
+<table>
+  <tr>
+    <td align="center" valign="middle" width="160">
+      <h1 align="center"><img src=".github/assets/omny.webp" width="112" height="112" alt="Логотип Omny"><br>CloudVault</h1>
+    </td>
+    <td align="left" valign="middle" width="850">
+      <p>
+        <a href="https://www.python.org/"><img alt="Python 3.14+" src="https://img.shields.io/badge/Python-3.14%2B-3776AB?style=plastic&amp;logo=python&amp;logoColor=3776AB&amp;labelColor=white"></a>
+        <a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?style=plastic&amp;logo=fastapi&amp;logoColor=009688&amp;labelColor=white"></a>
+        <a href="https://www.sqlalchemy.org/"><img alt="SQLAlchemy" src="https://img.shields.io/badge/SQLAlchemy-B6292F?style=plastic&amp;logo=sqlalchemy&amp;logoColor=B6292F&amp;labelColor=white"></a>
+        <br>
+        <a href="https://www.postgresql.org/"><img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-336791?style=plastic&amp;logo=postgresql&amp;logoColor=336791&amp;labelColor=white"></a>
+        <a href="https://www.docker.com/"><img alt="Docker" src="https://img.shields.io/badge/Docker-1565C0?style=plastic&amp;logo=docker&amp;logoColor=2496ED&amp;labelColor=white"></a>
+        <a href="https://docs.astral.sh/uv/"><img alt="uv" src="https://img.shields.io/badge/uv-6332A3?style=plastic&amp;logo=uv&amp;logoColor=6332A3&amp;labelColor=white"></a>
+      </p>
+      <p>
+        <a href="#локальный-запуск">Быстрый старт</a> ·
+        <a href="docs/README.md">Документация</a> ·
+        <a href="docs/API.md">REST API</a> ·
+        <a href="docs/CLI.md">Командная строка</a>
+      </p>
+    </td>
+  </tr>
+</table>
 
-Self-hosted менеджер секретов на Python (FastAPI + SQLAlchemy + PostgreSQL).
+CloudVault — менеджер секретов для собственной инфраструктуры. Приложения и пользователи получают доступ к паролям, ключам и настройкам через REST API или консольный клиент. При обновлении секрета CloudVault сохраняет предыдущие версии.
 
-## Возможности
+## Как устроено хранилище
 
-- **Async API** — полностью асинхронный код на FastAPI + SQLAlchemy 2.0 async
-- **Seal/Unseal** — мастер-ключ хранится только в памяти; сервис стартует запломбированным
-- **JWT-аутентификация** — userpass (bcrypt) + AppRole + root-токен
-- **Шифрование секретов** — Fernet (AES-128) на мастер-ключе из памяти
-- **KV v2 версионирование** — каждое обновление создаёт новую версию; мягкое удаление и восстановление
-- **Именованные RBAC-политики** — wildcard-пути через `fnmatch` с правами `read/write/delete/list`
-- **Аудит** — все действия записываются с кодами статусов
-- **CLI** — консольный клиент `cloudvault`
-- **Alembic-миграции** — поддержка асинхронных миграций
-- **Docker Compose** — локальный запуск одной командой (postgres + backend)
+Сервис шифрует значения секретов перед записью в PostgreSQL. При первой инициализации он выдаёт мастер-ключ и root-токен. Мастер-ключ открывает хранилище, а root-токен даёт административный доступ. В базе хранятся их хеши.
 
-## Быстрый старт
+Пользователи входят по имени и паролю, приложения — через AppRole. Права задаются для путей. Например, сервису можно разрешить чтение `secret/data/billing/*`, а запись оставить за администратором. По журналу аудита можно проверить, кто и когда обращался к секрету.
 
-### 1. Переменные окружения
+## Локальный запуск
 
-Создайте `.env` в корне проекта:
+Для нового изолированного стенда понадобятся Docker с Compose и OpenSSL. Из корня проекта создайте локальный файл с параметрами запуска. Команды сохранят существующий `.env`, если он уже есть.
 
-```bash
-APP_PG_DSN="postgresql+asyncpg://cloud_voult:mXEXD@localhost:5435/cloud_voult"
-APP_SECRET_KEY="your-secret-key-here-change-in-production"
-# APP_INIT_TOKEN="change-me"  # опционально: защищает /sys/init
+```sh
+if [ ! -e .env ]; then
+  (
+    umask 077
+    printf 'POSTGRES_PASSWORD=%s\nAPP_SECRET_KEY=%s\n' \
+      "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
+  )
+fi
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-### 2. База данных
+Compose запускает PostgreSQL и применяет миграции перед стартом API. Порты `8000` и `5435` публикуются на хосте. Ограничьте доступ к стенду до первого запуска, поскольку по умолчанию инициализация доступна без токена.
 
-Запустите PostgreSQL через Docker Compose:
+## Проверка работы
 
-```bash
-docker compose up -d postgres
+```sh
+curl -fsS http://127.0.0.1:8000/sys/health
 ```
 
-Примените миграции:
+На новой базе ожидается `{"status":"healthy","sealed":true,"initialized":false}`. Поле `sealed` показывает, закрыто ли хранилище. Перед записью первого секрета выполните [инициализацию](docs/API.md#инициализация) или воспользуйтесь [консольным клиентом](docs/CLI.md). Выберите один способ. Повторный запуск `init` не выдаст ключ ещё раз.
 
-```bash
-uv run alembic upgrade head
-```
+## Что находится в репозитории
 
-### 3. Запуск приложения
+| Компонент | Назначение |
+| --- | --- |
+| [REST API](app/entrypoints/rest/) | Маршруты FastAPI, схемы запросов и проверка доступа |
+| [Консольный клиент](app/cli/) | Команды `cloudvault` и локальные настройки |
+| [Бизнес-логика](app/business_logic/) | Управление ключами, версиями секретов, политиками и аудитом |
+| [Репозитории](app/repositories/) | Модели SQLAlchemy и работа с PostgreSQL |
+| [Конфигурация](app/config/) | Настройки приложения и подключения к базе |
+| [Миграции](migrations/) | История изменений схемы базы данных |
+| [Docker Compose](docker-compose.yml) | Локальный запуск сервиса и PostgreSQL |
+| [Тесты](tests/) | Проверки HTTP API |
+| [Документация](docs/README.md) | Настройка, команды и сценарии проверки |
 
-```bash
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
+## Участие в разработке
 
-### 4. Инициализация и распломбирование
-
-Сервис стартует запломбированным. Инициализируйте его — мастер-ключ и root-токен
-возвращаются **один раз** (сохраните их):
-
-```bash
-curl -X POST http://localhost:8000/sys/init
-# -> {"keys": ["<master-key>"], "root_token": "<root-token>"}
-```
-
-После инициализации сервис распломбирован. После перезапуска распломбируйте его
-мастер-ключом заново:
-
-```bash
-curl -X POST http://localhost:8000/sys/unseal \
-  -H "Content-Type: application/json" \
-  -d '{"key": "<master-key>"}'
-```
-
-### 5. Работа с API
-
-**Проверка здоровья**
-
-```bash
-curl http://localhost:8000/sys/health
-```
-
-**Вход**
-
-```bash
-curl -X POST http://localhost:8000/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"alice","password":"strong_password"}'
-```
-
-> Пользователи создаются только администратором через `cloudvault user create`
-> (или `POST /sys/users`).
-
-**Создание политики (root-токен)**
-
-```bash
-curl -X POST http://localhost:8000/sys/policies \
-  -H "Authorization: Bearer <root-token>" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"read-app1","rules":[{"path":"secret/data/app1/*","capabilities":["read","list"]}]}'
-```
-
-**Запись / чтение секрета**
-
-```bash
-curl -X POST "http://localhost:8000/secret/data/myapp/db" \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"data":{"username":"db_user","password":"secret123"}}'
-
-curl -X GET "http://localhost:8000/secret/data/myapp/db" \
-  -H "Authorization: Bearer <token>"
-```
-
-**Список ключей**
-
-```bash
-curl -X GET "http://localhost:8000/secret/metadata/myapp" \
-  -H "Authorization: Bearer <token>"
-```
-
-**Удаление / восстановление**
-
-```bash
-curl -X DELETE "http://localhost:8000/secret/data/myapp/db" \
-  -H "Authorization: Bearer <token>"
-
-curl -X POST "http://localhost:8000/secret/undelete/myapp/db" \
-  -H "Authorization: Bearer <token>"
-```
-
-## Архитектура
-
-```
-app/
-├── business_logic/       # Бизнес-логика (сервисы)
-│   ├── seal.py           # Seal/Unseal + мастер-ключ в памяти
-│   ├── encryption.py     # Шифрование Fernet
-│   ├── auth.py           # userpass + AppRole + JWT
-│   ├── approle.py        # Управление AppRole
-│   ├── secrets.py        # KV v2 движок секретов
-│   ├── policies.py       # RBAC-политики
-│   ├── audit.py          # Аудит
-│   └── services/         # UsersService
-├── repositories/         # Слой доступа к данным
-│   ├── database.py       # Async SQLAlchemy client
-│   ├── users.py          # UsersRepository
-│   ├── app_roles.py      # AppRoleRepository
-│   ├── policies.py       # PolicyRepository
-│   ├── secrets.py        # SecretRepository
-│   ├── audit.py          # AuditRepository
-│   ├── system_state.py   # SystemStateRepository
-│   └── entities/
-│       ├── base.py       # Base + naming convention
-│       └── tables.py     # Модели: User, AppRole, Policy, Secret, SecretVersion, AuditLog, SystemState
-├── entrypoints/
-│   ├── rest/             # REST API
-│   │   ├── app.py        # FastAPI factory
-│   │   ├── dependencies.py  # DI: get_db, get_current_identity, require_admin
-│   │   ├── middleware/
-│   │   │   ├── seal.py   # Блокировка запросов в запломбированном состоянии
-│   │   │   └── logging.py
-│   │   └── routes/v1/
-│   │       ├── schemas.py
-│   │       ├── sys_router.py
-│   │       ├── auth_router.py
-│   │       ├── secrets_router.py
-│   │       ├── policies_router.py
-│   │       ├── approle_router.py
-│   │       ├── users_router.py
-│   │       └── audit_router.py
-├── cli/                  # CLI-клиент
-│   ├── main.py           # команды (typer)
-│   ├── client.py         # HTTP-клиент
-│   └── config.py         # хранение токена/адреса
-├── models/
-│   ├── identity.py       # Identity dataclass
-│   └── response/         # Модели ответов
-├── config/
-│   ├── schemas.py        # Pydantic settings
-│   └── config.py         # Экземпляры конфигурации
-└── main.py               # Точка входа
-```
-
-## Тестирование
-
-Запуск тестов:
-
-```bash
-uv run pytest tests/ -v
-```
-
-## CLI
-
-Консольный клиент `cloudvault` — основной интерфейс управления. Полный справочник —
-`docs/CLIScenariosCloudVoult.md`.
-
-```bash
-uv run cloudvault --help
-uv run cloudvault --addr http://localhost:8000 status
-```
-
-## Docker Compose
-
-Запуск всего стека (PostgreSQL + backend):
-
-```bash
-docker compose up -d
-```
-
-- Backend (FastAPI) доступен на `http://localhost:8000`.
-- Миграции применяются автоматически при старте backend.
-
-Dockerfile находится в `Docker/Dockerfile.backend`.
-
-## Примечания по безопасности
-
-- Сохраните мастер-ключ и root-токен из `/sys/init` — они показываются только один раз
-- В production смените `APP_SECRET_KEY`
-- В production используйте HTTPS
-- Конфигурация Docker Compose по умолчанию предназначена только для локальной разработки
-- Значения секретов никогда не записываются в журнал аудита
+[Руководство для участников](CONTRIBUTING.md) · [Правила общения](CODE_OF_CONDUCT.md) · [Сообщить об уязвимости](SECURITY.md)
 
 ## Лицензия
 

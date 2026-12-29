@@ -11,7 +11,7 @@ package = true
 [project]
 name = "cloudvoult"
 version = "0.1.0"
-description = "Add your description here"
+description = "CloudVault — менеджер секретов с REST API и консольным клиентом"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
@@ -104,7 +104,6 @@ ignore = [
     "D400",
     "COM812",
     "ISC001",
-    "I001",
     "TC003",
     "SIM117",
     "FBT001",
@@ -125,7 +124,7 @@ reportUnknownParameterType = "none"
 reportUnknownMemberType = "none"
 reportUnknownArgumentType = "none"
 reportUnannotatedClassAttribute = "none"
- reportCallInDefaultInitializer = "none"
+reportCallInDefaultInitializer = "none"
 
 [dependency-groups]
 dev = [

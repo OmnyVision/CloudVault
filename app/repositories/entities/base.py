@@ -1,7 +1,6 @@
 from sqlalchemy import MetaData
 from sqlalchemy.orm import declarative_base
 
-
 METADATA = MetaData(
     naming_convention={
         "all_column_names": lambda constraint, table: "_".join(

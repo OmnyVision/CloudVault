@@ -1,4 +1,4 @@
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 
 from app.models.identity import Identity
 from app.repositories.audit import AuditRepository
