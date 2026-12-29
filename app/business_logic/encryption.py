@@ -1,4 +1,5 @@
 import json
+from typing import cast
 
 from cryptography.fernet import Fernet
 
@@ -14,12 +15,12 @@ class SecretEncryption:
             raise RuntimeError(msg)
         return Fernet(seal_state.master_key)
 
-    def encrypt(self, data: dict) -> str:
+    def encrypt(self, data: dict[str, object]) -> str:
         """Encrypt a dictionary to a base64-encoded string."""
         raw = json.dumps(data).encode()
         return self._get_fernet().encrypt(raw).decode()
 
-    def decrypt(self, encrypted: str) -> dict:
+    def decrypt(self, encrypted: str) -> dict[str, object]:
         """Decrypt a base64-encoded string back to a dictionary."""
         raw = self._get_fernet().decrypt(encrypted.encode())
-        return json.loads(raw.decode())
+        return cast("dict[str,object]", json.loads(raw.decode()))

@@ -1,8 +1,11 @@
 import logging
 import time
+from typing import TYPE_CHECKING, override
 
-from fastapi import Request, Response
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+
+if TYPE_CHECKING:
+    from fastapi import Request, Response
 
 logger = logging.getLogger(__name__)
 
@@ -10,14 +13,17 @@ logger = logging.getLogger(__name__)
 class LoggingMiddleware(BaseHTTPMiddleware):
     """Middleware to log all incoming requests and their responses."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
+    @override
+    async def dispatch(
+        self, request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        """Record timing without sensitive URLs."""
         start_time = time.time()
         client_ip = request.client.host if request.client else None
 
         logger.info(
-            "Request started: %s %s from %s",
+            "Request started: %s from %s",
             request.method,
-            request.url.path,
             client_ip,
         )
 
@@ -25,9 +31,8 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         duration = time.time() - start_time
 
         logger.info(
-            "Request completed: %s %s - status=%s duration=%.3fs",
+            "Request completed: %s - status=%s duration=%.3fs",
             request.method,
-            request.url.path,
             response.status_code,
             duration,
         )

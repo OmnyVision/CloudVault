@@ -148,3 +148,8 @@ cython_debug/
 /.idea/
 /.idea/cookiecutter_template.iml
 *.DS_Store
+
+.env.*
+!.env.example
+*.dump
+.cloudvault/

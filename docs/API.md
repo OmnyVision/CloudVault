@@ -2,7 +2,7 @@
 
 [Документация](README.md) · [Консольный клиент](CLI.md) · [Проверка работы](Verification.md)
 
-Примеры рассчитаны на Bash, curl, jq и [новый локальный стенд](../README.md#локальный-запуск). Выполняйте команды по порядку в одной оболочке. Все имена и значения в примерах тестовые. В этом сценарии используется стандартный запуск без `APP_INIT_TOKEN`.
+Примеры рассчитаны на Bash, curl, jq и [новый локальный стенд](../README.md#локальный-запуск). Выполняйте команды по порядку в одной оболочке. Все имена и значения в примерах тестовые. Заранее экспортируйте `APP_INIT_TOKEN`, как показано в README.
 
 ## Инициализация
 
@@ -15,13 +15,13 @@ curl -fsS http://127.0.0.1:8000/sys/health | jq .
 Выполните `init` один раз. Ответ содержит мастер-ключ и root-токен. Сохраните оба значения в защищённом месте до закрытия оболочки. Не включайте трассировку команд и не перенаправляйте ответ в общий журнал.
 
 ```bash
-INIT=$(curl -fsS -X POST http://127.0.0.1:8000/sys/init)
+INIT=$(curl -fsS -X POST -H "X-Init-Token: $APP_INIT_TOKEN" http://127.0.0.1:8000/sys/init)
 MASTER_KEY=$(jq -er '.keys[0]' <<< "$INIT")
 ROOT_TOKEN=$(jq -er '.root_token' <<< "$INIT")
 unset INIT
 ```
 
-Если на сервере задан `APP_INIT_TOKEN`, при первом запросе передайте его в заголовке `X-Init-Token`. Для последующих запросов нужен `Authorization: Bearer <токен>`. Схемы запросов доступны в [Swagger UI](http://127.0.0.1:8000/docs).
+При первом запросе передайте `APP_INIT_TOKEN` в заголовке `X-Init-Token`. Для последующих запросов нужен `Authorization: Bearer <токен>`. Схемы запросов доступны в [Swagger UI](http://127.0.0.1:8000/docs).
 
 ## 1. Состояние хранилища
 
@@ -35,7 +35,7 @@ curl -sS http://127.0.0.1:8000/sys/health | jq .
 ### 1.2 Повторная инициализация (ошибка)
 
 ```bash
-curl -sS -w "\nHTTP: %{http_code}\n" -X POST http://127.0.0.1:8000/sys/init
+curl -sS -w "\nHTTP: %{http_code}\n" -X POST -H "X-Init-Token: $APP_INIT_TOKEN" http://127.0.0.1:8000/sys/init
 # -> HTTP: 400, {"detail":"Vault is already initialized"}
 ```
 
@@ -166,7 +166,7 @@ curl -sS -w "\nHTTP: %{http_code}\n" -X POST http://127.0.0.1:8000/sys/policies 
   }'
 # -> HTTP: 201, {"name":"app1-admin","rules":[...]}
 
-# Получаем новый JWT после назначения политики
+# Повторный вход необязателен. Права проверяются при каждом запросе
 ALICE_TOKEN=$(curl -sS -X POST http://127.0.0.1:8000/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"alice","password":"alice123"}' | jq -er '.access_token')
@@ -246,22 +246,15 @@ curl -sS http://127.0.0.1:8000/sys/approle \
   -H "Authorization: Bearer $ROOT_TOKEN" | jq .
 ```
 
-### 4.5 Удаление неиспользованной роли
-
-Для проверки создайте отдельную роль без входов. В версии `5621c4a` удаление роли `backend-api` после входа возвращает HTTP 500 из-за ссылки на роль в журнале аудита.
+### 4.5 Удаление роли после входа
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:8000/sys/approle \
-  -H "Authorization: Bearer $ROOT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"unused-role"}' > /dev/null
-
-curl -sS -w "\nHTTP: %{http_code}\n" -X DELETE http://127.0.0.1:8000/sys/approle/unused-role \
+curl -sS -w "\nHTTP: %{http_code}\n" -X DELETE http://127.0.0.1:8000/sys/approle/backend-api \
   -H "Authorization: Bearer $ROOT_TOKEN"
-# -> HTTP: 204
+# HTTP 204
 ```
 
----
+Повторный вход со старыми данными и запрос с ранее выданным JWT возвращают HTTP 401. В журнале сохраняются `app_role_id` и `actor_name`.
 
 ## 5. Версии секретов
 
@@ -395,7 +388,7 @@ curl -sS -X PUT http://127.0.0.1:8000/sys/users/carol \
   -H "Content-Type: application/json" \
   -d '{"policies":["app1-read"]}' > /dev/null
 
-# Получаем новый JWT после назначения политики
+# Повторный вход необязателен. Права проверяются при каждом запросе
 CAROL_TOKEN=$(curl -sS -X POST http://127.0.0.1:8000/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"carol","password":"carol123"}' | jq -er '.access_token')

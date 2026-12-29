@@ -1,60 +1,47 @@
-from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config.config import database_config
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
 
 class DatabaseClient:
     """Async database client with connection pooling."""
 
-    def __init__(self, poolclass=None) -> None:
-        self._poolclass = poolclass
-        self._engine = None
-        self._session_factory = None
+    def __init__(self) -> None:
+        """Defer engine creation until first use."""
+        self.engine = None
+        self.factory: async_sessionmaker[AsyncSession] | None = None
 
-    def _init_engine(self) -> None:
-        dsn = str(database_config.PG_DSN) if database_config.PG_DSN else ""
-        if not dsn:
-            msg = "PG_DSN is not configured"
-            raise RuntimeError(msg)
-
-        kwargs = {}
-        if self._poolclass is not None:
-            kwargs["poolclass"] = self._poolclass
-        else:
-            kwargs["pool_size"] = database_config.POOL_SIZE
-            kwargs["max_overflow"] = 10
-            kwargs["pool_pre_ping"] = True
-
-        self._engine = create_async_engine(dsn, **kwargs)
-        self._session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
-            self._engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-        )
-
+    @asynccontextmanager
     async def get_session(self) -> AsyncGenerator[AsyncSession]:
-        """Yield an async database session."""
-        if self._engine is None:
-            self._init_engine()
-
-        async with self._session_factory() as session:
-            try:
-                yield session
-                await session.commit()
-            except Exception:
-                await session.rollback()
-                raise
-            finally:
-                await session.close()
+        """Roll back incomplete transactions and release connections on exit."""
+        if self.factory is None:
+            if not database_config.PG_DSN:
+                msg = "PG_DSN is not configured"
+                raise RuntimeError(msg)
+            self.engine = create_async_engine(
+                str(database_config.PG_DSN),
+                pool_size=database_config.POOL_SIZE,
+                max_overflow=10,
+                pool_pre_ping=True,
+                hide_parameters=True,
+                connect_args={"timeout": 5},
+            )
+            self.factory = async_sessionmaker(self.engine, expire_on_commit=False)
+        async with self.factory() as session:
+            yield session
 
     async def close(self) -> None:
         """Dispose the engine and close all connections."""
-        if self._engine is not None:
-            await self._engine.dispose()
-            self._engine = None
-            self._session_factory = None
+        if self.engine is not None:
+            await self.engine.dispose()
+            self.engine = None
+            self.factory = None
 
 
 database_client = DatabaseClient()

@@ -1,11 +1,12 @@
-from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.repositories.entities.tables import Secret, SecretVersion
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -13,7 +14,14 @@ class SecretRepository:
     """Data access for Secret and SecretVersion entities."""
 
     def __init__(self, session: AsyncSession) -> None:
+        """Bind the database session."""
         self._session = session
+
+    async def lock_path(self, path: str) -> None:
+        """Serialize mutations even before the first row exists."""
+        _ = await self._session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtext(path)))
+        )
 
     async def get_by_path(self, path: str) -> Secret | None:
         """Fetch a secret by path."""
@@ -30,7 +38,10 @@ class SecretRepository:
         normalized = prefix.rstrip("/")
         result = await self._session.execute(
             select(Secret).where(
-                Secret.path.like(f"{normalized}%"), Secret.is_deleted.is_(False)
+                Secret.path.startswith(
+                    normalized + "/" if normalized else "", autoescape=True
+                ),
+                Secret.is_deleted.is_(False),
             )
         )
         return list(result.scalars().all())
@@ -82,11 +93,3 @@ class SecretRepository:
             .order_by(SecretVersion.version.desc())
         )
         return list(result.scalars().all())
-
-    async def commit(self) -> None:
-        """Commit the current transaction."""
-        await self._session.commit()
-
-    async def refresh(self, obj: object) -> None:
-        """Refresh an ORM object from the database."""
-        await self._session.refresh(obj)

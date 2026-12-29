@@ -1,14 +1,16 @@
 import asyncio
 import os
 from logging.config import fileConfig
+from typing import TYPE_CHECKING
 
 from alembic import context
 from sqlalchemy import pool
-from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.repositories.entities import tables  # noqa: F401 - register models for autogenerate
-from app.repositories.entities.base import Base
+from app.repositories.entities.tables import User
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Connection
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -21,7 +23,7 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-target_metadata = Base.metadata
+target_metadata = User.metadata
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -30,8 +32,8 @@ target_metadata = Base.metadata
 
 
 def _get_url() -> str:
-    """Prefer APP_PG_DSN env var, fall back to alembic.ini."""
-    return os.environ.get("APP_PG_DSN") or config.get_main_option("sqlalchemy.url")
+    """Require an explicit migration target."""
+    return os.environ["APP_PG_DSN"]
 
 
 def run_migrations_offline() -> None:
@@ -66,12 +68,8 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    """In this scenario we need to create an Engine
-    and associate a connection with the context.
-
-    """
-
-    config.set_main_option("sqlalchemy.url", _get_url())
+    """Run migrations on a dedicated engine."""
+    config.set_main_option("sqlalchemy.url", _get_url().replace("%", "%%"))
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

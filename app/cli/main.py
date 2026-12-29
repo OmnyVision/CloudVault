@@ -1,4 +1,5 @@
 import json
+from typing import cast
 
 import typer
 
@@ -21,13 +22,13 @@ app.add_typer(policy_app, name="policy")
 app.add_typer(user_app, name="user")
 app.add_typer(approle_app, name="approle")
 
-_OPTIONS: dict = {}
+_OPTIONS: dict[str, str | None] = {}
 
 
 @app.callback()
 def _callback(
-    addr: str = typer.Option(None, "--addr", help="CloudVault server address."),
-    token: str = typer.Option(None, "--token", help="Auth token (root or JWT)."),
+    addr: str | None = typer.Option(None, "--addr", help="CloudVault server address."),
+    token: str | None = typer.Option(None, "--token", help="Auth token (root or JWT)."),
 ) -> None:
     _OPTIONS["addr"] = addr
     _OPTIONS["token"] = token
@@ -48,9 +49,9 @@ def _print(data: object) -> None:
         typer.echo(data)
 
 
-def _parse_json(text: str) -> dict:
+def _parse_json(text: str) -> dict[str, object]:
     try:
-        data = json.loads(text)
+        data = cast("object", json.loads(text))
     except json.JSONDecodeError as exc:
         typer.echo(f"Invalid JSON: {exc}", err=True)
         raise typer.Exit(1) from exc
@@ -60,8 +61,8 @@ def _parse_json(text: str) -> dict:
     return data
 
 
-def _parse_rules(rules: list[str]) -> list[dict]:
-    parsed: list[dict] = []
+def _parse_rules(rules: list[str]) -> list[dict[str, object]]:
+    parsed: list[dict[str, object]] = []
     for rule in rules:
         if ":" in rule:
             path, caps = rule.split(":", 1)
@@ -91,18 +92,28 @@ def status() -> None:
 
 @app.command("init")
 def init(
-    init_token: str = typer.Option(
-        None, "--init-token", help="Init token (required if APP_INIT_TOKEN is set)."
+    init_token: str | None = typer.Option(
+        None,
+        "--init-token",
+        envvar="APP_INIT_TOKEN",
+        help="Init token (required if APP_INIT_TOKEN is set).",
     ),
 ) -> None:
     """Initialize the vault; prints the master key and root token (once)."""
     headers = {"X-Init-Token": init_token} if init_token else None
     result = _client().request("POST", "/sys/init", headers=headers)
-    config.set_token(result["root_token"])
+    if (
+        not isinstance(result, dict)
+        or not isinstance(result.get("keys"), list)
+        or not isinstance(result.get("root_token"), str)
+    ):
+        msg = "Invalid init response"
+        raise CloudVaultError(msg)
     typer.echo("Master key (save it — shown only once):")
     for key in result["keys"]:
         typer.echo(f"  {key}")
-    typer.echo(f"Root token (saved to config): {result['root_token']}")
+    typer.echo(f"Root token: {result['root_token']}")
+    config.set_token(result["root_token"])
 
 
 @app.command("unseal")
@@ -119,9 +130,9 @@ def seal() -> None:
 
 @app.command("login")
 def login(
-    username: str = typer.Option(None, "--username", "-u", help="Username."),
-    password: str = typer.Option(None, "--password", "-p", help="Password."),
-    token: str = typer.Option(None, "--token", "-t", help="Root token or JWT."),
+    username: str | None = typer.Option(None, "--username", "-u", help="Username."),
+    password: str | None = typer.Option(None, "--password", "-p", help="Password."),
+    token: str | None = typer.Option(None, "--token", "-t", help="Root token or JWT."),
 ) -> None:
     """Log in and store the token locally."""
     if token:
@@ -134,6 +145,9 @@ def login(
     result = _client().request(
         "POST", "/auth/login", json={"username": username, "password": password}
     )
+    if not isinstance(result, dict) or not isinstance(result.get("access_token"), str):
+        msg = "Invalid login response"
+        raise CloudVaultError(msg)
     config.set_token(result["access_token"])
     typer.echo(f"Logged in as {username}.")
 
@@ -185,7 +199,7 @@ def secret_write(
 @secret_app.command("read")
 def secret_read(
     path: str = typer.Argument(..., help="Secret path."),
-    version: int = typer.Option(None, "--version", "-v", help="Version number."),
+    version: int | None = typer.Option(None, "--version", "-v", help="Version number."),
 ) -> None:
     """Read a secret (latest or specific version)."""
     params = {"version": version} if version is not None else None
@@ -195,14 +209,14 @@ def secret_read(
 @secret_app.command("delete")
 def secret_delete(path: str = typer.Argument(..., help="Secret path.")) -> None:
     """Soft-delete a secret."""
-    _client().request("DELETE", f"/secret/data/{path}")
+    _ = _client().request("DELETE", f"/secret/data/{path}")
     typer.echo(f"Deleted {path}.")
 
 
 @secret_app.command("undelete")
 def secret_undelete(
     path: str = typer.Argument(..., help="Secret path."),
-    version: int = typer.Option(None, "--version", "-v", help="Version number."),
+    version: int | None = typer.Option(None, "--version", "-v", help="Version number."),
 ) -> None:
     """Restore a soft-deleted secret (or a specific version)."""
     params = {"version": version} if version is not None else None
@@ -263,7 +277,7 @@ def policy_update(
 @policy_app.command("delete")
 def policy_delete(name: str = typer.Argument(..., help="Policy name.")) -> None:
     """Delete a policy."""
-    _client().request("DELETE", f"/sys/policies/{name}")
+    _ = _client().request("DELETE", f"/sys/policies/{name}")
     typer.echo(f"Deleted policy {name}.")
 
 
@@ -309,14 +323,18 @@ def user_read(username: str = typer.Argument(..., help="Username.")) -> None:
 @user_app.command("update")
 def user_update(
     username: str = typer.Argument(..., help="Username."),
-    admin: bool = typer.Option(None, "--admin/--no-admin", help="Set admin flag."),
-    active: bool = typer.Option(None, "--active/--inactive", help="Set active flag."),
-    policies: str = typer.Option(
+    admin: bool | None = typer.Option(
+        None, "--admin/--no-admin", help="Set admin flag."
+    ),
+    active: bool | None = typer.Option(
+        None, "--active/--inactive", help="Set active flag."
+    ),
+    policies: str | None = typer.Option(
         None, "--policies", help="Comma-separated policy names."
     ),
 ) -> None:
     """Update a user."""
-    body: dict = {}
+    body: dict[str, object] = {}
     if admin is not None:
         body["is_admin"] = admin
     if active is not None:
@@ -329,7 +347,7 @@ def user_update(
 @user_app.command("delete")
 def user_delete(username: str = typer.Argument(..., help="Username.")) -> None:
     """Delete a user."""
-    _client().request("DELETE", f"/sys/users/{username}")
+    _ = _client().request("DELETE", f"/sys/users/{username}")
     typer.echo(f"Deleted user {username}.")
 
 
@@ -369,7 +387,7 @@ def approle_read(name: str = typer.Argument(..., help="AppRole name.")) -> None:
 @approle_app.command("delete")
 def approle_delete(name: str = typer.Argument(..., help="AppRole name.")) -> None:
     """Delete an AppRole."""
-    _client().request("DELETE", f"/sys/approle/{name}")
+    _ = _client().request("DELETE", f"/sys/approle/{name}")
     typer.echo(f"Deleted AppRole {name}.")
 
 
@@ -377,9 +395,12 @@ def main() -> None:
     """CLI entry point with clean error handling."""
     try:
         app()
+    except OSError:
+        typer.echo("Configuration I/O failed", err=True)
+        raise SystemExit(1) from None
     except CloudVaultError as exc:
         typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(1) from exc
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

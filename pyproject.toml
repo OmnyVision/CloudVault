@@ -13,6 +13,8 @@ name = "cloudvoult"
 version = "0.1.0"
 description = "CloudVault — менеджер секретов с REST API и консольным клиентом"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.19.1",
@@ -31,7 +33,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cloudvault = "app.cli.main:app"
+cloudvault = "app.cli.main:main"
 
 
 [tool.ruff.format]
@@ -128,10 +130,20 @@ reportCallInDefaultInitializer = "none"
 
 [dependency-groups]
 dev = [
+    "asyncpg-stubs>=0.31.3",
+    "basedpyright==1.40.3",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-randomly>=4,<5",
+    "ruff==0.17.8",
 ]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "session"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/app", "/migrations", "/alembic.ini", "/README.md",
+    "/pyproject.toml", "/uv.lock", "/LICENSE",
+]

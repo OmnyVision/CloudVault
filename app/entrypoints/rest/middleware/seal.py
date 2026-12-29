@@ -1,9 +1,19 @@
-from fastapi import Request, Response
-from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
+import asyncio
+from typing import TYPE_CHECKING, override
 
-from app.business_logic.seal import seal_state
+from asyncpg import PostgresError
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+
+from app.business_logic.seal import SealService, seal_state
+from app.repositories.database import database_client
 from app.repositories.system_state import SystemStateRepository
+
+if TYPE_CHECKING:
+    from fastapi import Request, Response
+    from starlette.types import ASGIApp
 
 ALLOWED_WHEN_SEALED = {
     "/sys/health",
@@ -16,25 +26,42 @@ ALLOWED_WHEN_SEALED = {
 
 
 class SealMiddleware(BaseHTTPMiddleware):
-    """Block all requests except health/unseal/init while the vault is sealed."""
+    """Check readiness and serialize transitions of the process-local key."""
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        if not seal_state.loaded:
-            await self._ensure_loaded(request)
+    def __init__(self, app: ASGIApp) -> None:
+        """Keep transition state local to the application."""
+        super().__init__(app)
+        self.lock = asyncio.Lock()
 
-        if seal_state.sealed and request.url.path not in ALLOWED_WHEN_SEALED:
-            return JSONResponse(status_code=503, content={"sealed": True})
-
-        return await call_next(request)
-
-    async def _ensure_loaded(self, request: Request) -> None:
-        client = getattr(request.app.state, "database_client", None)
-        if client is None:
-            return
+    @override
+    async def dispatch(
+        self, request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        """Return a retryable failure if persisted state cannot be verified."""
         try:
-            async for session in client.get_session():
-                await SealService(SystemStateRepository(session)).ensure_loaded()
-                break
-        except Exception:
-            # If the DB is unavailable, keep the vault sealed.
-            return
+            path = request.url.path
+            if (
+                not seal_state.loaded
+                or path in ALLOWED_WHEN_SEALED
+                or path == "/sys/seal"
+            ):
+                async with self.lock:
+                    if not seal_state.loaded or path == "/sys/health":
+                        async with database_client.get_session() as db:
+                            if seal_state.loaded:
+                                _ = await db.execute(select(1))
+                            else:
+                                await SealService(
+                                    SystemStateRepository(db)
+                                ).ensure_loaded()
+                    if path in ALLOWED_WHEN_SEALED or path == "/sys/seal":
+                        if path == "/sys/seal" and seal_state.sealed:
+                            return JSONResponse({"sealed": True}, 503)
+                        return await call_next(request)
+            if seal_state.sealed:
+                return JSONResponse({"sealed": True}, 503)
+            return await call_next(request)
+        except IntegrityError:
+            return JSONResponse({"detail": "Conflict"}, 409)
+        except SQLAlchemyError, PostgresError, OSError:
+            return JSONResponse({"detail": "Database unavailable"}, 503)

@@ -1,15 +1,19 @@
 import secrets
 import uuid
+from typing import TYPE_CHECKING
 
 from app.business_logic.seal import hash_sha256
-from app.repositories.app_roles import AppRoleRepository
 from app.repositories.entities.tables import AppRole
+
+if TYPE_CHECKING:
+    from app.repositories.app_roles import AppRoleRepository
 
 
 class AppRoleService:
     """Service for managing AppRole identities."""
 
     def __init__(self, approle_repo: AppRoleRepository) -> None:
+        """Bind service dependencies."""
         self._repo = approle_repo
 
     async def create_role(

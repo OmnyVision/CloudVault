@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.repositories.entities.tables import SystemState
 
@@ -12,7 +12,14 @@ class SystemStateRepository:
     """Data access for the SystemState entity."""
 
     def __init__(self, session: AsyncSession) -> None:
+        """Bind the database session."""
         self._session = session
+
+    async def lock_init(self) -> None:
+        """Serialize initialization across connections."""
+        _ = await self._session.execute(
+            text("LOCK TABLE system_state IN EXCLUSIVE MODE")
+        )
 
     async def get(self) -> SystemState | None:
         """Fetch the single system state row (if any)."""

@@ -1,10 +1,13 @@
-from sqlalchemy import MetaData
-from sqlalchemy.orm import declarative_base
+from sqlalchemy import Index, MetaData
+from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.schema import ColumnCollectionConstraint
 
 METADATA = MetaData(
     naming_convention={
-        "all_column_names": lambda constraint, table: "_".join(
-            [column.name for column in constraint.columns.values()],
+        "all_column_names": lambda constraint, _table: "_".join(
+            constraint.columns.keys()
+            if isinstance(constraint, (ColumnCollectionConstraint, Index))
+            else [],
         ),
         # A string mnemonic for primary key.
         "pk": "pk__%(table_name)s",
@@ -19,4 +22,6 @@ METADATA = MetaData(
     },
 )
 
-Base = declarative_base(metadata=METADATA)
+
+class Base(DeclarativeBase):
+    metadata = METADATA

@@ -1,0 +1,95 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (vX.Y.Z, optionally -alpha.N, -beta.N or -rc.N)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Validate and build without creating a tag or release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TAG: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  validate:
+    if: github.repository == 'OmnyVision/CloudVault' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      object: ${{ steps.check.outputs.object }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 scripts/artifacts.py "$TAG"
+          bash scripts/validate-ref.sh
+          for user in "$GITHUB_ACTOR" "$GITHUB_TRIGGERING_ACTOR"; do
+            gh api "repos/$GITHUB_REPOSITORY/collaborators/$user/permission" |
+              jq -e '.permission=="admin" or .role_name=="maintain"' >/dev/null
+          done
+
+  ci:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  verify:
+    needs: [validate, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cloudvault-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assets
+      - run: python3 scripts/artifacts.py "$TAG" "$RUNNER_TEMP/assets"
+
+  publish:
+    needs: [validate, ci, verify]
+    if: >-
+      success() && needs.ci.result == 'success' && needs.verify.result == 'success' &&
+      (github.event_name == 'push' || !inputs.dry_run)
+    environment: cloudvault-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cloudvault-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assets
+      - name: Verify the tag, upload a private draft and compare every asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_OBJECT: ${{ needs.validate.outputs.object }}
+        run: bash scripts/publish.sh "$RUNNER_TEMP/assets"

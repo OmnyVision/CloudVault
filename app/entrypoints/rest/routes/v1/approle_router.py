@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.business_logic.approle import AppRoleService
@@ -10,6 +12,8 @@ from app.entrypoints.rest.schemas import (
 from app.models.identity import Identity
 
 router = APIRouter(tags=["approle"])
+RequireAdminDep = Annotated[Identity, Depends(require_admin)]
+ApproleServiceDep = Annotated[AppRoleService, Depends(get_approle_service)]
 
 
 @router.post(
@@ -17,8 +21,8 @@ router = APIRouter(tags=["approle"])
 )
 async def create_approle(
     request: AppRoleCreateRequest,
-    identity: Identity = Depends(require_admin),
-    approle_service: AppRoleService = Depends(get_approle_service),
+    _identity: RequireAdminDep,
+    approle_service: ApproleServiceDep,
 ) -> AppRoleCreateResponse:
     """Create an AppRole (admin only); secret_id is returned once."""
     role, secret_id = await approle_service.create_role(
@@ -37,8 +41,8 @@ async def create_approle(
 
 @router.get("", response_model=list[AppRoleResponse])
 async def list_approles(
-    identity: Identity = Depends(require_admin),
-    approle_service: AppRoleService = Depends(get_approle_service),
+    _identity: RequireAdminDep,
+    approle_service: ApproleServiceDep,
 ) -> list[AppRoleResponse]:
     """List all AppRoles (admin only)."""
     roles = await approle_service.list_roles()
@@ -53,8 +57,8 @@ async def list_approles(
 @router.get("/{name}", response_model=AppRoleResponse)
 async def get_approle(
     name: str,
-    identity: Identity = Depends(require_admin),
-    approle_service: AppRoleService = Depends(get_approle_service),
+    _identity: RequireAdminDep,
+    approle_service: ApproleServiceDep,
 ) -> AppRoleResponse:
     """Get an AppRole by name (admin only)."""
     role = await approle_service.get_role_by_name(name)
@@ -73,8 +77,8 @@ async def get_approle(
 @router.delete("/{name}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_approle(
     name: str,
-    identity: Identity = Depends(require_admin),
-    approle_service: AppRoleService = Depends(get_approle_service),
+    _identity: RequireAdminDep,
+    approle_service: ApproleServiceDep,
 ) -> None:
     """Delete an AppRole by name (admin only)."""
     deleted = await approle_service.delete_role(name)

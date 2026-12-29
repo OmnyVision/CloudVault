@@ -1,4 +1,7 @@
-from pydantic import PostgresDsn, model_validator
+from importlib.metadata import version
+from typing import ClassVar
+
+from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.const import PROJECT_PATH
@@ -13,31 +16,32 @@ class DatabaseConfig(BaseSettings):
     POOL_SIZE: int = 2
 
     model_config = SettingsConfigDict(
-        env_prefix="APP_", env_file=ENV_FILE_PATH, extra="ignore"
+        env_prefix="APP_",
+        env_file=ENV_FILE_PATH,
+        extra="ignore",
+        hide_input_in_errors=True,
     )
 
 
 class AppConfig(BaseSettings):
     """App config."""
 
-    TAG_VERSION: str = "v 0.1.0"
-    SECRET_KEY: str | None = None
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    TAG_VERSION: ClassVar[str] = version("cloudvoult")
+    SECRET_KEY: str = Field(
+        default_factory=str, min_length=16, repr=False, validate_default=True
+    )
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, gt=0, le=35791394)
     ROOT_TOKEN: str | None = None
     AUTO_UNSEAL: bool = False
     MASTER_KEY: str | None = None
     INIT_TOKEN: str | None = None
 
     model_config = SettingsConfigDict(
-        env_prefix="APP_", env_file=ENV_FILE_PATH, extra="ignore"
+        env_prefix="APP_",
+        env_file=ENV_FILE_PATH,
+        extra="ignore",
+        hide_input_in_errors=True,
     )
-
-    @model_validator(mode="after")
-    def _validate_secret_key(self) -> "AppConfig":
-        if not self.SECRET_KEY or len(self.SECRET_KEY) < 16:
-            msg = "APP_SECRET_KEY is not set or too short (min 16 characters)"
-            raise ValueError(msg)
-        return self
 
 
 def get_app_config() -> AppConfig:

@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,13 +12,15 @@ from app.entrypoints.rest.schemas import (
 )
 
 router = APIRouter(tags=["auth"])
+DbDep = Annotated[AsyncSession, Depends(get_db)]
+LoginLimiterDep = Annotated[None, Depends(login_limiter)]
 
 
 @router.post("/login", response_model=TokenResponse)
 async def login(
     request: LoginRequest,
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(login_limiter),
+    db: DbDep,
+    _: LoginLimiterDep,
 ) -> TokenResponse:
     """Authenticate a user and return a JWT access token."""
     try:
@@ -36,8 +40,8 @@ async def login(
 @router.post("/approle/login", response_model=TokenResponse)
 async def approle_login(
     request: AppRoleLoginRequest,
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(login_limiter),
+    db: DbDep,
+    _: LoginLimiterDep,
 ) -> TokenResponse:
     """Authenticate an AppRole and return a JWT access token."""
     try:
@@ -55,6 +59,6 @@ async def approle_login(
 
 
 @router.post("/logout")
-async def logout() -> dict:
+async def logout() -> dict[str, object]:
     """Logout endpoint (client should discard the token)."""
     return {"detail": "Successfully logged out"}

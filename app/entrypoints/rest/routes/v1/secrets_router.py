@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 
 from app.business_logic.secrets import SecretService
 from app.entrypoints.rest.dependencies import get_current_identity, get_secret_service
@@ -13,6 +15,8 @@ from app.entrypoints.rest.schemas import (
 from app.models.identity import Identity
 
 router = APIRouter(tags=["secrets"])
+CurrentIdentityDep = Annotated[Identity, Depends(get_current_identity)]
+SecretServiceDep = Annotated[SecretService, Depends(get_secret_service)]
 
 
 @router.post(
@@ -21,10 +25,10 @@ router = APIRouter(tags=["secrets"])
     status_code=status.HTTP_201_CREATED,
 )
 async def write_secret(
-    path: str,
+    path: Annotated[str, Path(min_length=1, max_length=500)],
     request: SecretWriteRequest,
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
 ) -> SecretWriteResponse:
     """Create or update a secret at the given path."""
     try:
@@ -41,10 +45,10 @@ async def write_secret(
 
 @router.get("/data/{path:path}", response_model=SecretReadResponse)
 async def read_secret(
-    path: str,
-    version: int | None = Query(default=None),
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
+    path: Annotated[str, Path(min_length=1, max_length=500)],
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
+    version: Annotated[int | None, Query()] = None,
 ) -> SecretReadResponse:
     """Read a secret (latest or specific version)."""
     try:
@@ -58,14 +62,14 @@ async def read_secret(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
 
-    return SecretReadResponse(**result)
+    return SecretReadResponse.model_validate(result)
 
 
 @router.delete("/data/{path:path}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_secret(
-    path: str,
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
+    path: Annotated[str, Path(min_length=1, max_length=500)],
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
 ) -> None:
     """Soft-delete the current version of a secret."""
     try:
@@ -82,11 +86,11 @@ async def delete_secret(
 
 @router.post("/undelete/{path:path}")
 async def undelete_secret(
-    path: str,
-    version: int | None = Query(default=None),
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
-) -> dict:
+    path: Annotated[str, Path(min_length=1, max_length=500)],
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
+    version: Annotated[int | None, Query()] = None,
+) -> dict[str, object]:
     """Restore a soft-deleted secret version."""
     try:
         await secret_service.undelete_secret(path, identity, version)
@@ -104,9 +108,9 @@ async def undelete_secret(
 
 @router.get("/versions/{path:path}", response_model=SecretVersionsResponse)
 async def list_versions(
-    path: str,
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
+    path: Annotated[str, Path(min_length=1, max_length=500)],
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
 ) -> SecretVersionsResponse:
     """List all versions of a secret with their metadata."""
     try:
@@ -120,25 +124,25 @@ async def list_versions(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
 
-    return SecretVersionsResponse(**result)
+    return SecretVersionsResponse.model_validate(result)
 
 
 @router.get("/list", response_model=SecretEntriesResponse)
 async def list_secret_entries(
-    prefix: str = Query(default=""),
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
+    prefix: Annotated[str, Query()] = "",
 ) -> SecretEntriesResponse:
     """List readable secrets (with metadata) filtered by prefix."""
     entries = await secret_service.list_secret_entries(prefix, identity)
-    return SecretEntriesResponse(items=entries)
+    return SecretEntriesResponse.model_validate({"items": entries})
 
 
 @router.get("/metadata/{path:path}", response_model=SecretListResponse)
 async def list_secrets(
-    path: str,
-    identity: Identity = Depends(get_current_identity),
-    secret_service: SecretService = Depends(get_secret_service),
+    path: Annotated[str, Path(min_length=1, max_length=500)],
+    identity: CurrentIdentityDep,
+    secret_service: SecretServiceDep,
 ) -> SecretListResponse:
     """List immediate child keys under a prefix."""
     try:

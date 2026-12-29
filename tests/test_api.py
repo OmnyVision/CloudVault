@@ -1,220 +1,205 @@
-from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+import asyncio
+import os
+import secrets
+from typing import TYPE_CHECKING, cast
 
-from app.repositories.entities.tables import AuditLog, Policy, User
+import pytest
 
+from app.entrypoints.rest.schemas import SecretEntriesResponse
+from tests.conftest import validate_target
 
-class TestHealth:
-    """Health check endpoint tests."""
-
-    async def test_health(self, client: AsyncClient) -> None:
-        """GET /api/v1/health returns 200 healthy."""
-        response = await client.get("/api/v1/health")
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "healthy"
+if TYPE_CHECKING:
+    from httpx import AsyncClient, Response
 
 
-class TestAuth:
-    """Authentication endpoint tests."""
+def check(actual: object, expected: object) -> None:
+    if actual != expected:
+        pytest.fail("Unexpected result (payload redacted)")
 
-    async def test_login_success(
-        self,
-        client: AsyncClient,
-        test_user: User,
-    ) -> None:
-        """POST /api/v1/auth/login with valid credentials returns JWT."""
-        response = await client.post(
-            "/api/v1/auth/login",
-            json={"username": "testuser", "password": "testpass"},
+
+def status(response: Response, code: int) -> None:
+    if response.status_code != code:
+        pytest.fail(f"Expected HTTP {code}, received {response.status_code}")
+
+
+def bearer(response: Response) -> dict[str, str]:
+    status(response, 200)
+    return {"Authorization": "Bearer " + response.json()["access_token"]}
+
+
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        "",
+        "postgresql://127.0.0.1/prod",
+        "postgresql://remote/cloudvault_test",
+        "postgresql://127.0.0.1/cloudvault_test?host=remote",
+    ],
+)
+def test_refuse_unsafe_target(dsn: str) -> None:
+    with pytest.raises(ValueError, match="CLOUDVAULT_TEST_DSN"):
+        validate_target(dsn)
+
+
+async def test_health_and_parallel_init(client: AsyncClient) -> None:
+    check(
+        cast("object", (await client.get("/sys/health")).json()),
+        {"initialized": False, "sealed": True, "status": "healthy"},
+    )
+    status(await client.get("/secret/list"), 503)
+    status(await client.post("/sys/init"), 403)
+    init = {"X-Init-Token": os.environ["APP_INIT_TOKEN"]}
+    responses = await asyncio.gather(
+        *(client.post("/sys/init", headers=init) for _ in range(4))
+    )
+    check(sorted(r.status_code for r in responses), [201, 400, 400, 400])
+    status(await client.post("/sys/init", headers=init), 400)
+    status(await client.get("/secret/list"), 401)
+    status(await client.get("/secret/data/a"), 401)
+
+
+async def test_approle_delete(root: AsyncClient) -> None:
+    role = cast(
+        "dict[str,str]",
+        (await root.post("/sys/approle", json={"name": "worker"})).json(),
+    )
+    path = "/auth/approle/login"
+    credentials = {key: role[key] for key in ("role_id", "secret_id")}
+    token = bearer(await root.post(path, json=credentials))
+    status(await root.get("/secret/list", headers=token), 200)
+    status(await root.delete("/sys/approle/worker"), 204)
+    status(await root.post(path, json=credentials), 401)
+    status(await root.get("/secret/list", headers=token), 401)
+    logs = await root.get("/sys/audit")
+    entry = next(
+        row
+        for row in cast("list[dict[str,object]]", logs.json())
+        if row["action"] == "approle_login"
+    )
+    check(entry["actor_name"], "worker")
+    check(bool(entry["app_role_id"]), expected=True)
+    check(role["secret_id"] in logs.text, expected=False)
+
+
+async def test_user_revocation(root: AsyncClient) -> None:
+    credentials = {"username": "operator", "password": secrets.token_urlsafe()}
+    path = "/sys/users/operator"
+    login = "/auth/login"
+    status(await root.post(login, json=credentials), 401)
+    status(await root.post("/sys/users", json={**credentials, "is_admin": True}), 201)
+    status(
+        await root.post(login, json={**credentials, "password": secrets.token_hex()}),
+        401,
+    )
+    token = bearer(await root.post(login, json=credentials))
+    status(await root.get("/sys/audit", headers=token), 200)
+    status(await root.put(path, json={"is_admin": False}), 200)
+    status(await root.get("/sys/audit", headers=token), 403)
+    status(await root.put(path, json={"is_active": False}), 200)
+    status(await root.get("/secret/list", headers=token), 401)
+    status(await root.post(login, json=credentials), 401)
+    status(await root.delete(path), 204)
+    status(await root.post("/auth/logout"), 200)
+
+
+async def test_named_policies(root: AsyncClient) -> None:
+    rules = [
+        {"path": "secret/data/team/*", "capabilities": ["read"]},
+        {"path": "secret/metadata/team", "capabilities": ["list"]},
+    ]
+    policies = "/sys/policies"
+    status(await root.post(policies, json={"name": "reader", "rules": rules}), 201)
+    check(cast("object", (await root.get(policies)).json()[0]["name"]), "reader")
+    role = cast(
+        "dict[str,str]",
+        (
+            await root.post(
+                "/sys/approle", json={"name": "reader", "policies": ["reader"]}
+            )
+        ).json(),
+    )
+    token = bearer(await root.post("/auth/approle/login", json=role))
+    body = {"data": {"payload": secrets.token_hex()}}
+    for name in ("team/one", "team2/private", "foreign/two"):
+        status(await root.post("/secret/data/" + name, json=body), 201)
+    path = "/secret/data/team/one"
+    status(await root.get(path, headers=token), 200)
+    status(await root.get("/secret/data/team/missing", headers=token), 404)
+    status(await root.get("/secret/data/foreign/two", headers=token), 403)
+    status(await root.post(path, headers=token, json=body), 403)
+    status(await root.delete(path, headers=token), 403)
+    status(await root.get("/secret/metadata/foreign", headers=token), 403)
+    check(
+        cast("object", (await root.get("/secret/metadata/team", headers=token)).json()),
+        {"keys": ["one"]},
+    )
+    items = SecretEntriesResponse.model_validate_json(
+        (await root.get("/secret/list", headers=token)).content
+    ).items
+    check([i.path for i in items], ["team/one"])
+    status(await root.put(policies + "/reader", json={"rules": []}), 200)
+    status(await root.get(path, headers=token), 403)
+    status(await root.delete(policies + "/reader"), 204)
+    check(
+        body["data"]["payload"] in (await root.get("/sys/audit")).text, expected=False
+    )
+
+
+async def test_versions(root: AsyncClient) -> None:
+    path = "/secret/data/item"
+    values = [secrets.token_hex() for _ in range(8)]
+    replies = await asyncio.gather(
+        *(root.post(path, json={"data": {"v": v}}) for v in values)
+    )
+    check(sorted(r.json()["version"] for r in replies), list(range(1, len(values) + 1)))
+    for value, reply in zip(values, replies, strict=True):
+        version = cast("int", reply.json()["version"])
+        check(
+            cast(
+                "object",
+                (await root.get(path, params={"version": version})).json()["data"],
+            ),
+            {"v": value},
         )
-        assert response.status_code == 200
-        data = response.json()
-        assert "access_token" in data
-        assert data["token_type"] == "bearer"
-
-    async def test_login_invalid_credentials(
-        self,
-        client: AsyncClient,
-        test_user: User,
-    ) -> None:
-        """POST /api/v1/auth/login with invalid credentials returns 401."""
-        response = await client.post(
-            "/api/v1/auth/login",
-            json={"username": "testuser", "password": "wrongpass"},
-        )
-        assert response.status_code == 401
-
-    async def test_login_nonexistent_user(self, client: AsyncClient) -> None:
-        """POST /api/v1/auth/login with unknown user returns 401."""
-        response = await client.post(
-            "/api/v1/auth/login",
-            json={"username": "nobody", "password": "pass"},
-        )
-        assert response.status_code == 401
-
-    async def test_logout(self, client: AsyncClient) -> None:
-        """POST /api/v1/auth/logout returns success message."""
-        response = await client.post("/api/v1/auth/logout")
-        assert response.status_code == 200
-        assert response.json()["detail"] == "Successfully logged out"
+    status(await root.delete(path), 204)
+    status(await root.get(path), 404)
+    status(await root.get(path + "?version=1"), 200)
+    status(await root.post("/secret/undelete/item"), 200)
+    status(await root.get(path), 200)
+    check(
+        len(
+            cast(
+                "list[object]",
+                (await root.get("/secret/versions/item")).json()["versions"],
+            )
+        ),
+        len(values),
+    )
 
 
-class TestSecrets:
-    """Secret management endpoint tests."""
-
-    async def test_create_secret_success(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-        test_policy: Policy,
-    ) -> None:
-        """POST /api/v1/secrets/{path} with auth creates a secret."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        response = await client.post(
-            "/api/v1/secrets/prod/db/password",
-            json={"path": "prod/db/password", "data": {"password": "secret123"}},
-            headers=headers,
-        )
-        assert response.status_code == 201
-        data = response.json()
-        assert data["path"] == "prod/db/password"
-        assert "***" in data["data"]["password"]
-
-    async def test_get_secret_without_auth(self, client: AsyncClient) -> None:
-        """GET /api/v1/secrets/{path} without auth returns 401."""
-        response = await client.get("/api/v1/secrets/prod/db/password")
-        assert response.status_code == 401
-
-    async def test_get_secret_not_found(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-        test_policy: Policy,
-    ) -> None:
-        """GET /api/v1/secrets/{path} for non-existent secret returns 404."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        response = await client.get(
-            "/api/v1/secrets/nonexistent/path",
-            headers=headers,
-        )
-        assert response.status_code == 404
-
-    async def test_list_secrets(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-        test_policy: Policy,
-    ) -> None:
-        """GET /api/v1/secrets returns list of secrets."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        # Create a secret first
-        await client.post(
-            "/api/v1/secrets/prod/api/key",
-            json={"path": "prod/api/key", "data": {"key": "abc123"}},
-            headers=headers,
-        )
-        response = await client.get("/api/v1/secrets?prefix=prod/", headers=headers)
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["items"]) >= 1
-
-    async def test_delete_secret(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-        test_policy: Policy,
-    ) -> None:
-        """DELETE /api/v1/secrets/{path} removes a secret."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        # Create then delete
-        await client.post(
-            "/api/v1/secrets/temp/secret",
-            json={"path": "temp/secret", "data": {"value": "x"}},
-            headers=headers,
-        )
-        response = await client.delete("/api/v1/secrets/temp/secret", headers=headers)
-        assert response.status_code == 204
+async def test_expiry(root: AsyncClient) -> None:
+    role = cast(
+        "dict[str,str]",
+        (
+            await root.post("/sys/approle", json={"name": "short", "token_ttl": 1})
+        ).json(),
+    )
+    token = bearer(await root.post("/auth/approle/login", json=role))
+    path = "/secret/data/a/b"
+    status(await root.post(path, json={"data": {}, "ttl": 1}), 201)
+    await asyncio.sleep(1.1)
+    status(await root.get("/secret/list", headers=token), 401)
+    status(await root.get(path), 404)
+    check(cast("object", (await root.get("/secret/metadata/a")).json()["keys"]), [])
+    check(cast("object", (await root.get("/secret/list")).json()["items"]), [])
 
 
-class TestPolicies:
-    """Policy management endpoint tests."""
-
-    async def test_create_policy(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-    ) -> None:
-        """POST /api/v1/policies creates a policy."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        response = await client.post(
-            "/api/v1/policies",
-            json={"path": "prod/*", "permissions": "read,write"},
-            headers=headers,
-        )
-        assert response.status_code == 201
-        data = response.json()
-        assert data["path"] == "prod/*"
-        assert data["permissions"] == "read,write"
-
-    async def test_list_policies(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-    ) -> None:
-        """GET /api/v1/policies returns user's policies."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        await client.post(
-            "/api/v1/policies",
-            json={"path": "test/*", "permissions": "read"},
-            headers=headers,
-        )
-        response = await client.get("/api/v1/policies", headers=headers)
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data) >= 1
-
-    async def test_delete_policy(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-    ) -> None:
-        """DELETE /api/v1/policies/{id} removes a policy."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        create_resp = await client.post(
-            "/api/v1/policies",
-            json={"path": "delete-me/*", "permissions": "read"},
-            headers=headers,
-        )
-        policy_id = create_resp.json()["id"]
-        response = await client.delete(f"/api/v1/policies/{policy_id}", headers=headers)
-        assert response.status_code == 204
-
-
-class TestAudit:
-    """Audit logging tests."""
-
-    async def test_audit_log_created(
-        self,
-        client: AsyncClient,
-        auth_token: str,
-        test_policy: Policy,
-        db_session: AsyncSession,
-    ) -> None:
-        """Actions are recorded in the audit log."""
-        headers = {"Authorization": f"Bearer {auth_token}"}
-        await client.post(
-            "/api/v1/secrets/audit/test",
-            json={"path": "audit/test", "data": {"x": "y"}},
-            headers=headers,
-        )
-
-        # Check audit log in DB
-        from sqlalchemy import select
-
-        result = await db_session.execute(
-            select(AuditLog).where(AuditLog.path == "audit/test"),
-        )
-        logs = result.scalars().all()
-        assert len(logs) >= 1
-        assert logs[0].action in ("secret_create", "secret_update")
+async def test_errors(root: AsyncClient) -> None:
+    value = secrets.token_hex(50)
+    response = await root.post("/auth/login", json={"username": "u", "password": value})
+    status(response, 422)
+    check(value in response.text, expected=False)
+    status(await root.post("/secret/data/item", json={"ttl": 0, "data": {}}), 422)
+    for code in (201, 409):
+        status(await root.post("/sys/approle", json={"name": "dup"}), code)
+    status(await root.get("/sys/approle"), 200)

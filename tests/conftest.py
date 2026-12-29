@@ -1,128 +1,94 @@
-from collections.abc import AsyncGenerator
+import asyncio
+import os
+import secrets
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
-import pytest_asyncio
+import asyncpg
+import pytest
+from alembic import command
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.pool import NullPool
+from pydantic import PostgresDsn
 
-from app.business_logic.auth import AuthService
+from app.business_logic.seal import seal_state
+from app.config.config import database_config
 from app.entrypoints.rest.app import create_app
-from app.entrypoints.rest.dependencies import get_db
-from app.repositories.database import DatabaseClient, database_client
-from app.repositories.entities.tables import (
-    AuditLog,
-    Policy,
-    Secret,
-    SecretVersion,
-    User,
-)
+from app.entrypoints.rest.rate_limit import login_limiter, unseal_limiter
+from app.repositories.database import database_client
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+    from pathlib import Path
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def db_session() -> AsyncGenerator[AsyncSession, None]:
-    """Provide an async database session for tests using NullPool."""
-    client = DatabaseClient(poolclass=NullPool)
-    async for session in client.get_session():
+def validate_target(dsn: str) -> None:
+    url = urlsplit(dsn)
+    if (
+        url.scheme != "postgresql"
+        or url.hostname != "127.0.0.1"
+        or url.path != "/cloudvault_test"
+        or url.query
+        or url.fragment
+    ):
+        msg = "Use CLOUDVAULT_TEST_DSN with a disposable local cloudvault_test database"
+        raise ValueError(msg)
+
+
+@pytest.fixture
+async def database(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> AsyncIterator[str]:
+    dsn = os.environ.get("CLOUDVAULT_TEST_DSN", "")
+    validate_target(dsn)
+    admin = await asyncpg.connect(dsn)
+    name = "cv_test_" + secrets.token_hex(12)
+    target = (
+        dsn.rsplit("/", 1)[0].replace("postgresql:", "postgresql+asyncpg:") + "/" + name
+    )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("APP_PG_DSN", target)
+    try:
+        _ = await admin.execute("CREATE DATABASE " + name)
         try:
-            yield session
+            yield target
         finally:
-            await session.rollback()
-    await client.close()
+            _ = await admin.execute("DROP DATABASE " + name + " WITH (FORCE)")
+    finally:
+        await admin.close()
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def client() -> AsyncGenerator[AsyncClient, None]:
-    """Provide an async HTTP client for the FastAPI app."""
-    app = create_app()
-
-    # Override get_db to use NullPool for test isolation
-    test_db_client = DatabaseClient(poolclass=NullPool)
-
-    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
-        async for session in test_db_client.get_session():
-            yield session
-
-    app.dependency_overrides[get_db] = override_get_db
-
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac
-
-    await test_db_client.close()
-    app.dependency_overrides.clear()
+@pytest.fixture
+async def migrated(database: str) -> str:
+    await asyncio.to_thread(command.upgrade, Config("alembic.ini"), "head")
+    return database
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def test_user(db_session: AsyncSession) -> AsyncGenerator[User, None]:
-    """Create a test user and yield it."""
-    # Check if user already exists (from previous failed cleanup)
-    result = await db_session.execute(
-        select(User).where(User.username == "testuser"),
-    )
-    existing = result.scalar_one_or_none()
-    if existing:
-        await db_session.delete(existing)
-        await db_session.commit()
-
-    user = User(
-        username="testuser",
-        password_hash=AuthService.hash_password("testpass"),
-        is_active=True,
-    )
-    db_session.add(user)
-    await db_session.commit()
-    await db_session.refresh(user)
-
-    yield user
-
-    # Cleanup
-    await db_session.execute(delete(User).where(User.id == user.id))
-    await db_session.commit()
+@pytest.fixture
+async def client(
+    migrated: str, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[AsyncClient]:
+    monkeypatch.setattr(database_config, "PG_DSN", PostgresDsn(migrated))
+    seal_state.reset()
+    login_limiter.reset()
+    unseal_limiter.reset()
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=create_app()),
+            base_url="http://test",
+            trust_env=False,
+        ) as http:
+            yield http
+    finally:
+        await database_client.close()
+        seal_state.reset()
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def auth_token(client: AsyncClient, test_user: User) -> str:
-    """Get an auth token for the test user."""
+@pytest.fixture
+async def root(client: AsyncClient) -> AsyncClient:
     response = await client.post(
-        "/api/v1/auth/login",
-        json={"username": "testuser", "password": "testpass"},
+        "/sys/init", headers={"X-Init-Token": os.environ["APP_INIT_TOKEN"]}
     )
-    assert response.status_code == 200
-    return response.json()["access_token"]
-
-
-@pytest_asyncio.fixture(loop_scope="session")
-async def test_policy(
-    db_session: AsyncSession,
-    test_user: User,
-) -> AsyncGenerator[Policy, None]:
-    """Create a wildcard policy for the test user."""
-    policy = Policy(
-        user_id=test_user.id,
-        path="*",
-        permissions="read,write,delete",
-    )
-    db_session.add(policy)
-    await db_session.commit()
-    await db_session.refresh(policy)
-
-    yield policy
-
-    await db_session.execute(delete(Policy).where(Policy.id == policy.id))
-    await db_session.commit()
-
-
-@pytest_asyncio.fixture(loop_scope="session", autouse=True)
-async def cleanup_db() -> AsyncGenerator[None, None]:
-    """Clean up all test data before and after the session."""
-    await database_client.close()
-    async for session in database_client.get_session():
-        await session.execute(delete(AuditLog))
-        await session.execute(delete(SecretVersion))
-        await session.execute(delete(Secret))
-        await session.execute(delete(Policy))
-        await session.execute(delete(User).where(User.username == "testuser"))
-        await session.commit()
-    yield
-    await database_client.close()
+    _ = response.raise_for_status()
+    client.headers["Authorization"] = "Bearer " + response.json()["root_token"]
+    return client
