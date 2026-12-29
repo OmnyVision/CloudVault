@@ -23,6 +23,10 @@
   </tr>
 </table>
 
+[![CI](https://github.com/OmnyVision/CloudVault/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/OmnyVision/CloudVault/actions/workflows/ci.yml)
+[![Release](https://github.com/OmnyVision/CloudVault/actions/workflows/release.yml/badge.svg)](https://github.com/OmnyVision/CloudVault/actions/workflows/release.yml)
+[Выпуски](https://github.com/OmnyVision/CloudVault/releases) · [Запуск комплекта](docs/Run.md) · [Обновление](docs/Compatibility.md)
+
 CloudVault — менеджер секретов для собственной инфраструктуры. Приложения и пользователи получают доступ к паролям, ключам и настройкам через REST API или консольный клиент. При обновлении секрета CloudVault сохраняет предыдущие версии.
 
 ## Как устроено хранилище
@@ -33,26 +37,25 @@ CloudVault — менеджер секретов для собственной �
 
 ## Локальный запуск
 
-Для нового изолированного стенда понадобятся Docker с Compose и OpenSSL. Из корня проекта создайте локальный файл с параметрами запуска. Команды сохранят существующий `.env`, если он уже есть.
+Для чистого стенда понадобятся Docker с Compose v2 и OpenSSL. В корне проекта выполните команды в Bash. Для существующей установки прочитайте [порядок обновления](docs/Compatibility.md) и сохраните действующие параметры. Используйте один процесс API с одной базой. Ключ открытия хранится в памяти процесса.
 
-```sh
+```bash
 if [ ! -e .env ]; then
   (
     umask 077
-    printf 'POSTGRES_PASSWORD=%s\nAPP_SECRET_KEY=%s\n' \
-      "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
+    for name in POSTGRES_PASSWORD APP_SECRET_KEY APP_INIT_TOKEN; do
+      printf '%s=%s\n' "$name" "$(openssl rand -hex 32)"
+    done > .env
   )
 fi
-docker compose up -d --build --wait
-docker compose ps
+docker compose up --build -d --wait --wait-timeout 150
+curl -fsS http://127.0.0.1:8000/sys/health
 ```
 
-Compose запускает PostgreSQL и применяет миграции перед стартом API. Порты `8000` и `5435` публикуются на хосте. Ограничьте доступ к стенду до первого запуска, поскольку по умолчанию инициализация доступна без токена.
+API доступен на loopback, порт PostgreSQL остаётся внутри сети Compose. Для доступа через сеть настройте TLS и ограничьте круг клиентов. Смотрите [список параметров](.env.example). Для первичной инициализации в той же оболочке экспортируйте токен из созданного вами файла.
 
-## Проверка работы
-
-```sh
-curl -fsS http://127.0.0.1:8000/sys/health
+```bash
+export APP_INIT_TOKEN="$(sed -n 's/^APP_INIT_TOKEN=//p' .env)"
 ```
 
 На новой базе ожидается `{"status":"healthy","sealed":true,"initialized":false}`. Поле `sealed` показывает, закрыто ли хранилище. Перед записью первого секрета выполните [инициализацию](docs/API.md#инициализация) или воспользуйтесь [консольным клиентом](docs/CLI.md). Выберите один способ. Повторный запуск `init` не выдаст ключ ещё раз.
@@ -77,4 +80,4 @@ curl -fsS http://127.0.0.1:8000/sys/health
 
 ## Лицензия
 
-MIT
+[MIT](LICENSE)

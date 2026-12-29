@@ -14,5 +14,5 @@ uv pip check --python "$tmp/venv/bin/python"
   cd "$tmp"
   unset PYTHONPATH APP_PG_DSN APP_SECRET_KEY
   "$tmp/venv/bin/cloudvault" --help >/dev/null
-  APP_SECRET_KEY=$(openssl rand -hex 32) "$tmp/venv/bin/python" -c 'from app.main import app; from importlib.metadata import version; sys_version=version("cloudvoult"); exit(app.openapi()["info"]["version"] != sys_version)'
+  APP_SECRET_KEY=$(openssl rand -hex 32) "$tmp/venv/bin/python" -c 'import sys; from app.main import app; from importlib.metadata import version; sys_version=version("cloudvoult"); sys.exit(app.openapi()["info"]["version"] != sys_version)'
 )
