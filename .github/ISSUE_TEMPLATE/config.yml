@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Сообщить об уязвимости
+    url: https://github.com/OmnyVision/CloudVault/blob/main/SECURITY.md
+    about: Узнайте, как передать детали приватно.

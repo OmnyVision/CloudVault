@@ -1,6 +1,5 @@
 from fastapi import FastAPI
 
-from app.repositories.database import database_client
 from app.config.config import app_config
 from app.const import PROJECT_NAME
 from app.entrypoints.rest.middleware.logging import LoggingMiddleware
@@ -12,6 +11,7 @@ from app.entrypoints.rest.routes.v1.policies_router import router as policies_ro
 from app.entrypoints.rest.routes.v1.secrets_router import router as secrets_router
 from app.entrypoints.rest.routes.v1.sys_router import router as sys_router
 from app.entrypoints.rest.routes.v1.users_router import router as users_router
+from app.repositories.database import database_client
 
 
 def create_app() -> FastAPI:

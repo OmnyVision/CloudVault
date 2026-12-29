@@ -3,7 +3,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.const import PROJECT_PATH
 
-
 ENV_FILE_PATH = PROJECT_PATH / ".env"
 
 

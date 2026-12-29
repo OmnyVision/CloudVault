@@ -1,25 +1,24 @@
-# CloudVault CLI — Справочник команд и сценарии
+# Консольный клиент CloudVault
 
-> CLI-клиент `cloudvault`. Позволяет делать из командной строки:
-> seal/unseal, аутентификация, секреты, политики, пользователи, AppRole и аудит.
+[Документация](README.md) · [REST API](API.md) · [Проверка работы](Verification.md)
 
----
+Клиент `cloudvault` работает с локальным или удалённым API. Ниже приведены независимые примеры для тестового стенда. Для пошаговой проверки используйте [сценарий работы с версиями](Verification.md).
 
 ## 1. Установка и запуск
 
-CLI входит в состав проекта и устанавливается как консольная команда `cloudvault`.
+Из корня репозитория установите зависимости и активируйте окружение в текущей оболочке.
 
 ```bash
-# после uv sync команда доступна:
-uv run cloudvault --help
-
-# либо напрямую как модуль:
-uv run python -m app.cli.main --help
+uv sync --locked --python 3.14
+source .venv/bin/activate
+cloudvault --help
 ```
+
+Без активации запускайте команды через `uv run --locked cloudvault`. Используйте отдельную тестовую учётную запись ОС. Команды `init` и `login` меняют локально сохранённый токен. Не передавайте рабочие секреты в аргументах командной строки.
 
 ### Адрес сервера и токен
 
-CLI берёт адрес и токен в следующем порядке приоритета:
+Клиент выбирает адрес и токен в порядке убывания приоритета.
 
 1. Глобальные флаги `--addr` и `--token`.
 2. Переменные окружения `CLOUDVAULT_ADDR` и `CLOUDVAULT_TOKEN`.
@@ -52,7 +51,7 @@ cloudvault status
 Пример:
 
 ```bash
-cloudvault --addr http://localhost:8000 --token <root-token> secret list
+cloudvault --addr http://localhost:8000 --token "$ROOT_TOKEN" secret list
 ```
 
 ---
@@ -61,7 +60,7 @@ cloudvault --addr http://localhost:8000 --token <root-token> secret list
 
 ### `status`
 
-Показать состояние vault (sealed / initialized).
+Показать, инициализировано ли хранилище и закрыто ли оно.
 
 ```bash
 cloudvault status
@@ -69,8 +68,7 @@ cloudvault status
 
 ### `init`
 
-Инициализировать vault. Выводит мастер-ключ и root-токен **один раз**;
-root-токен автоматически сохраняется в конфиг.
+Создать хранилище. Клиент выводит мастер-ключ и root-токен **один раз** и сохраняет токен в `~/.cloudvault/config.json`. Если сервер требует токен инициализации, укажите `--init-token`.
 
 ```bash
 cloudvault init
@@ -78,15 +76,15 @@ cloudvault init
 
 ### `unseal <KEY>`
 
-Распломбировать vault мастер-ключом.
+Открыть хранилище. Переменная `MASTER_KEY` должна содержать сохранённый мастер-ключ.
 
 ```bash
-cloudvault unseal <master-key>
+cloudvault unseal "$MASTER_KEY"
 ```
 
 ### `seal`
 
-Запломбировать vault (только admin/root).
+Закрыть хранилище. Нужны права администратора.
 
 ```bash
 cloudvault seal
@@ -101,12 +99,12 @@ cloudvault seal
 cloudvault login --username alice --password alice123
 
 # по готовому токену (root или JWT)
-cloudvault login --token <token>
+cloudvault login --token "$CLOUDVAULT_TOKEN"
 ```
 
 ### `logout`
 
-Удалить сохранённый токен.
+Удалить локальный токен. Значение `CLOUDVAULT_TOKEN` в окружении и уже выданные JWT остаются действующими.
 
 ```bash
 cloudvault logout
@@ -203,7 +201,7 @@ cloudvault policy list
 ```bash
 cloudvault policy create app1-admin \
   --rule 'secret/data/app1/*:read,write,delete' \
-  --rule 'secret/metadata/app1*:list'
+  --rule 'secret/metadata/app1:list'
 ```
 
 ### `read NAME`
@@ -295,58 +293,3 @@ cloudvault approle read backend-api
 ```bash
 cloudvault approle delete backend-api
 ```
-
----
-
-## 8. Полный рабочий сценарий
-
-```bash
-export CLOUDVAULT_ADDR="http://localhost:8000"
-
-# 1. Инициализация (сохраняет root-токен)
-cloudvault init
-
-# 2. Статус
-cloudvault status
-
-# 3. Создать политику
-cloudvault policy create app1-admin \
-  --rule 'secret/data/app1/*:read,write,delete' \
-  --rule 'secret/metadata/app1*:list'
-
-# 4. Создать пользователя
-cloudvault user create alice --password alice123 --policies app1-admin
-
-# 5. Войти как alice
-cloudvault login --username alice --password alice123
-
-# 6. Записать секрет
-cloudvault secret write app1/db '{"username":"db_user","password":"secret123"}'
-
-# 7. Прочитать
-cloudvault secret read app1/db
-
-# 8. Обновить (новая версия)
-cloudvault secret write app1/db '{"username":"db_user","password":"newpass456"}'
-
-# 9. Посмотреть версии
-cloudvault secret versions app1/db
-
-# 10. Удалить и восстановить
-cloudvault secret delete app1/db
-cloudvault secret undelete app1/db
-
-# 11. Аудит (нужен admin/root)
-cloudvault login --token <root-token>
-cloudvault audit --limit 20
-```
-
----
-
-## 9. Примечания
-
-- Мастер-ключ и root-токен показываются **один раз** при `init` — сохраните их.
-- После перезапуска сервера vault запломбирован — распломбируйте через `unseal`.
-- Токен хранится в `~/.cloudvault/config.json` (права `0600`).
-- Все команды, требующие прав, возвращают понятную ошибку (`HTTP 403: ...`).
-- Значения секретов в аудите не отображаются.
