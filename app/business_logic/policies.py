@@ -1,14 +1,18 @@
 from fnmatch import fnmatch
+from typing import TYPE_CHECKING, Any
 
-from app.models.identity import Identity
 from app.repositories.entities.tables import Policy
-from app.repositories.policies import PolicyRepository
+
+if TYPE_CHECKING:
+    from app.models.identity import Identity
+    from app.repositories.policies import PolicyRepository
 
 
 class PolicyService:
     """Service for managing and checking named access policies."""
 
     def __init__(self, policy_repo: PolicyRepository) -> None:
+        """Bind service dependencies."""
         self._repo = policy_repo
 
     async def check_permission(
@@ -31,7 +35,7 @@ class PolicyService:
 
         return False
 
-    async def create_policy(self, name: str, rules: list[dict]) -> Policy:
+    async def create_policy(self, name: str, rules: list[dict[str, Any]]) -> Policy:
         """Create a new named policy."""
         return await self._repo.add(Policy(name=name, rules=rules))
 
@@ -39,7 +43,9 @@ class PolicyService:
         """Fetch a policy by name."""
         return await self._repo.get_by_name(name)
 
-    async def update_policy(self, name: str, rules: list[dict]) -> Policy | None:
+    async def update_policy(
+        self, name: str, rules: list[dict[str, Any]]
+    ) -> Policy | None:
         """Update the rules of an existing named policy."""
         policy = await self._repo.get_by_name(name)
         if not policy:

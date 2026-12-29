@@ -12,6 +12,7 @@ class AppRoleRepository:
     """Data access for AppRole entities."""
 
     def __init__(self, session: AsyncSession) -> None:
+        """Bind the database session."""
         self._session = session
 
     async def add(self, role: AppRole) -> AppRole:

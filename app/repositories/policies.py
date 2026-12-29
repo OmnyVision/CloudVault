@@ -12,6 +12,7 @@ class PolicyRepository:
     """Data access for Policy entities."""
 
     def __init__(self, session: AsyncSession) -> None:
+        """Bind the database session."""
         self._session = session
 
     async def add(self, policy: Policy) -> Policy:

@@ -1,10 +1,13 @@
 import hashlib
 import secrets
+from typing import TYPE_CHECKING, Any
 
 from cryptography.fernet import Fernet
 
 from app.config.config import app_config
-from app.repositories.system_state import SystemStateRepository
+
+if TYPE_CHECKING:
+    from app.repositories.system_state import SystemStateRepository
 
 
 def hash_sha256(value: str | bytes) -> str:
@@ -18,6 +21,11 @@ class SealState:
     """In-memory seal state (master key is never persisted)."""
 
     def __init__(self) -> None:
+        """Start sealed without key material."""
+        self.reset()
+
+    def reset(self) -> None:
+        """Start sealed without key material."""
         self.loaded: bool = False
         self.initialized: bool = False
         self.sealed: bool = True
@@ -33,10 +41,12 @@ class SealService:
     """Manage init/unseal/seal lifecycle and the in-memory master key."""
 
     def __init__(self, system_state_repo: SystemStateRepository) -> None:
+        """Bind service dependencies."""
         self._repo = system_state_repo
 
-    async def init(self) -> dict:
-        """Initialize the vault: generate a master key and root token (returned once)."""
+    async def init(self) -> dict[str, Any]:
+        """Generate a master key and root token once."""
+        await self._repo.lock_init()
         if await self._repo.get() is not None:
             msg = "Vault is already initialized"
             raise ValueError(msg)
@@ -58,7 +68,7 @@ class SealService:
 
         return {"keys": [master_key.decode()], "root_token": root_token}
 
-    async def unseal(self, key: str) -> dict:
+    async def unseal(self, key: str) -> dict[str, Any]:
         """Unseal the vault with the master key."""
         if not seal_state.initialized:
             msg = "Vault is not initialized"
@@ -70,12 +80,12 @@ class SealService:
             msg = "Invalid master key"
             raise ValueError(msg)
 
+        await self._repo.set_sealed(False)
         seal_state.sealed = False
         seal_state.master_key = key.encode()
-        await self._repo.set_sealed(False)
         return {"sealed": False, "message": "Vault unsealed"}
 
-    async def seal(self) -> dict:
+    async def seal(self) -> dict[str, Any]:
         """Seal the vault, dropping the master key from memory."""
         seal_state.sealed = True
         seal_state.master_key = None
@@ -97,13 +107,14 @@ class SealService:
         seal_state.sealed = True
         seal_state.master_key = None
 
-        if app_config.AUTO_UNSEAL and app_config.MASTER_KEY:
-            if (
-                seal_state.master_key_hash
-                and hash_sha256(app_config.MASTER_KEY.encode())
-                == seal_state.master_key_hash
-            ):
-                seal_state.sealed = False
-                seal_state.master_key = app_config.MASTER_KEY.encode()
+        if (
+            app_config.AUTO_UNSEAL
+            and app_config.MASTER_KEY
+            and seal_state.master_key_hash
+            and hash_sha256(app_config.MASTER_KEY.encode())
+            == seal_state.master_key_hash
+        ):
+            seal_state.sealed = False
+            seal_state.master_key = app_config.MASTER_KEY.encode()
 
         seal_state.loaded = True

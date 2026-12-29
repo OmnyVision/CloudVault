@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import typer
 
@@ -21,7 +22,7 @@ app.add_typer(policy_app, name="policy")
 app.add_typer(user_app, name="user")
 app.add_typer(approle_app, name="approle")
 
-_OPTIONS: dict = {}
+_OPTIONS: dict[str, Any] = {}
 
 
 @app.callback()
@@ -48,7 +49,7 @@ def _print(data: object) -> None:
         typer.echo(data)
 
 
-def _parse_json(text: str) -> dict:
+def _parse_json(text: str) -> dict[str, Any]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -60,8 +61,8 @@ def _parse_json(text: str) -> dict:
     return data
 
 
-def _parse_rules(rules: list[str]) -> list[dict]:
-    parsed: list[dict] = []
+def _parse_rules(rules: list[str]) -> list[dict[str, Any]]:
+    parsed: list[dict[str, Any]] = []
     for rule in rules:
         if ":" in rule:
             path, caps = rule.split(":", 1)
@@ -92,17 +93,23 @@ def status() -> None:
 @app.command("init")
 def init(
     init_token: str = typer.Option(
-        None, "--init-token", help="Init token (required if APP_INIT_TOKEN is set)."
+        None,
+        "--init-token",
+        envvar="APP_INIT_TOKEN",
+        help="Init token (required if APP_INIT_TOKEN is set).",
     ),
 ) -> None:
     """Initialize the vault; prints the master key and root token (once)."""
     headers = {"X-Init-Token": init_token} if init_token else None
     result = _client().request("POST", "/sys/init", headers=headers)
-    config.set_token(result["root_token"])
+    if not isinstance(result, dict):
+        msg = "Invalid init response"
+        raise CloudVaultError(msg)
     typer.echo("Master key (save it — shown only once):")
     for key in result["keys"]:
         typer.echo(f"  {key}")
-    typer.echo(f"Root token (saved to config): {result['root_token']}")
+    typer.echo(f"Root token: {result['root_token']}")
+    config.set_token(result["root_token"])
 
 
 @app.command("unseal")
@@ -134,6 +141,9 @@ def login(
     result = _client().request(
         "POST", "/auth/login", json={"username": username, "password": password}
     )
+    if not isinstance(result, dict):
+        msg = "Invalid login response"
+        raise CloudVaultError(msg)
     config.set_token(result["access_token"])
     typer.echo(f"Logged in as {username}.")
 
@@ -316,7 +326,7 @@ def user_update(
     ),
 ) -> None:
     """Update a user."""
-    body: dict = {}
+    body: dict[str, Any] = {}
     if admin is not None:
         body["is_admin"] = admin
     if active is not None:
@@ -377,9 +387,12 @@ def main() -> None:
     """CLI entry point with clean error handling."""
     try:
         app()
+    except OSError:
+        typer.echo("Configuration I/O failed", err=True)
+        raise SystemExit(1) from None
     except CloudVaultError as exc:
         typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(1) from exc
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

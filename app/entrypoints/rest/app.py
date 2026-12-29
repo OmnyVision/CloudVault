@@ -1,4 +1,9 @@
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app.config.config import app_config
 from app.const import PROJECT_NAME
@@ -14,15 +19,29 @@ from app.entrypoints.rest.routes.v1.users_router import router as users_router
 from app.repositories.database import database_client
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        await database_client.close()
+
+
+async def invalid_request(_request: Request, _exc: Exception) -> JSONResponse:
+    return JSONResponse({"detail": "Invalid request"}, 422)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
+        version=app_config.TAG_VERSION,
         title=PROJECT_NAME,
+        lifespan=lifespan,
         description=f"TAG={app_config.TAG_VERSION}",
         docs_url="/docs",
         redoc_url="/redoc",
     )
 
-    app.state.database_client = database_client
+    app.add_exception_handler(RequestValidationError, invalid_request)
 
     # Logging middleware
     app.add_middleware(LoggingMiddleware)

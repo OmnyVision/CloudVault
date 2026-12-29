@@ -1,14 +1,18 @@
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
-from app.models.identity import Identity
-from app.repositories.audit import AuditRepository
 from app.repositories.entities.tables import AuditLog
+
+if TYPE_CHECKING:
+    from app.models.identity import Identity
+    from app.repositories.audit import AuditRepository
 
 
 class AuditService:
     """Service for logging actions to the audit log."""
 
     def __init__(self, audit_repo: AuditRepository) -> None:
+        """Bind service dependencies."""
         self._repo = audit_repo
 
     async def log(
@@ -27,13 +31,16 @@ class AuditService:
 
         timestamp = datetime.now(UTC).replace(tzinfo=None)
         await self._repo.add(
-            user_id=user_id,
-            app_role_id=app_role_id,
-            action=action,
-            path=path,
-            ip=ip,
-            status_code=status_code,
-            timestamp=timestamp,
+            AuditLog(
+                actor_name=identity.actor_name if identity else None,
+                user_id=user_id,
+                app_role_id=app_role_id,
+                action=action,
+                path=path,
+                ip_address=ip,
+                status_code=status_code,
+                timestamp=timestamp,
+            )
         )
 
     async def list_logs(self, limit: int = 200) -> list[AuditLog]:

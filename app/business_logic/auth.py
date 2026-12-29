@@ -1,15 +1,18 @@
 import hmac
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 import bcrypt
 from jose import jwt
 
-from app.business_logic.audit import AuditService
 from app.business_logic.seal import hash_sha256
 from app.config.config import app_config
 from app.models.identity import Identity
-from app.repositories.app_roles import AppRoleRepository
-from app.repositories.users import UsersRepository
+
+if TYPE_CHECKING:
+    from app.business_logic.audit import AuditService
+    from app.repositories.app_roles import AppRoleRepository
+    from app.repositories.users import UsersRepository
 
 JWT_ALGORITHM = "HS256"
 
@@ -23,6 +26,7 @@ class AuthService:
         approle_repo: AppRoleRepository,
         audit_service: AuditService,
     ) -> None:
+        """Bind service dependencies."""
         self._users_repo = users_repo
         self._approle_repo = approle_repo
         self._audit_service = audit_service
@@ -40,7 +44,12 @@ class AuthService:
 
         if not user.is_active:
             await self._audit_service.log(
-                Identity(kind="user", subject=f"user:{user.id}", user_id=user.id),
+                Identity(
+                    kind="user",
+                    actor_name=user.username,
+                    subject=f"user:{user.id}",
+                    user_id=user.id,
+                ),
                 "login_failed",
                 "/auth/login",
                 status_code=401,
@@ -50,15 +59,22 @@ class AuthService:
 
         ttl = app_config.ACCESS_TOKEN_EXPIRE_MINUTES * 60
         token = self.create_token(
-            subject=f"user:{user.id}",
-            kind="user",
-            policies=user.policies or [],
-            is_admin=bool(user.is_admin),
-            ttl_seconds=ttl,
-            user_id=user.id,
+            Identity(
+                subject=f"user:{user.id}",
+                kind="user",
+                policies=user.policies or [],
+                is_admin=bool(user.is_admin),
+                user_id=user.id,
+            ),
+            ttl,
         )
         await self._audit_service.log(
-            Identity(kind="user", subject=f"user:{user.id}", user_id=user.id),
+            Identity(
+                kind="user",
+                actor_name=user.username,
+                subject=f"user:{user.id}",
+                user_id=user.id,
+            ),
             "login",
             "/auth/login",
             status_code=200,
@@ -79,15 +95,22 @@ class AuthService:
             raise ValueError(msg)
 
         token = self.create_token(
-            subject=f"approle:{role.id}",
-            kind="approle",
-            policies=role.policies or [],
-            is_admin=False,
-            ttl_seconds=role.token_ttl,
-            app_role_id=role.id,
+            Identity(
+                subject=f"approle:{role.id}",
+                kind="approle",
+                policies=role.policies or [],
+                is_admin=False,
+                app_role_id=role.id,
+            ),
+            role.token_ttl,
         )
         await self._audit_service.log(
-            Identity(kind="approle", subject=f"approle:{role.id}", app_role_id=role.id),
+            Identity(
+                kind="approle",
+                actor_name=role.name,
+                subject=f"approle:{role.id}",
+                app_role_id=role.id,
+            ),
             "approle_login",
             "/auth/approle/login",
             status_code=200,
@@ -95,31 +118,23 @@ class AuthService:
         return token, role.token_ttl
 
     @staticmethod
-    def create_token(
-        subject: str,
-        kind: str,
-        policies: list[str],
-        is_admin: bool,
-        ttl_seconds: int,
-        user_id: int | None = None,
-        app_role_id: int | None = None,
-    ) -> str:
+    def create_token(identity: Identity, ttl_seconds: int) -> str:
         """Create a JWT access token with identity claims."""
         expire = datetime.now(UTC) + timedelta(seconds=ttl_seconds)
-        payload: dict = {
-            "sub": subject,
-            "kind": kind,
-            "policies": policies,
-            "is_admin": is_admin,
+        payload: dict[str, Any] = {
+            "sub": identity.subject,
+            "kind": identity.kind,
+            "policies": identity.policies,
+            "is_admin": identity.is_admin,
             "exp": expire,
         }
-        if user_id is not None:
-            payload["uid"] = user_id
-        if app_role_id is not None:
-            payload["aid"] = app_role_id
+        if identity.user_id is not None:
+            payload["uid"] = identity.user_id
+        if identity.app_role_id is not None:
+            payload["aid"] = identity.app_role_id
         return jwt.encode(
             payload,
-            app_config.SECRET_KEY or "",
+            app_config.SECRET_KEY,
             algorithm=JWT_ALGORITHM,
         )
 
@@ -128,11 +143,15 @@ class AuthService:
         """Validate a JWT and return the associated identity (stateless)."""
         payload = jwt.decode(
             token,
-            app_config.SECRET_KEY or "",
+            app_config.SECRET_KEY,
             algorithms=[JWT_ALGORITHM],
+            options={"require_exp": True},
         )
         subject = payload.get("sub")
-        if subject is None:
+        if (
+            not isinstance(subject, str)
+            or payload["exp"] <= datetime.now(UTC).timestamp()
+        ):
             msg = "Invalid token: missing subject"
             raise ValueError(msg)
         return Identity(

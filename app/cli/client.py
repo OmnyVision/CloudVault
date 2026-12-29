@@ -1,3 +1,5 @@
+from typing import Any
+
 import httpx
 
 
@@ -13,8 +15,8 @@ class Client:
         self.addr = addr.rstrip("/")
         self.token = token
 
-    def _headers(self) -> dict:
-        headers: dict = {}
+    def _headers(self) -> dict[str, Any]:
+        headers: dict[str, Any] = {}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
@@ -23,10 +25,10 @@ class Client:
         self,
         method: str,
         path: str,
-        json: dict | None = None,
-        params: dict | None = None,
-        headers: dict | None = None,
-    ) -> dict | list | None:
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | list[object] | None:
         """Perform a request and return parsed JSON (or None for 204)."""
         merged_headers = self._headers()
         if headers:
@@ -39,23 +41,16 @@ class Client:
                 json=json,
                 params=params,
             )
-        except httpx.HTTPError as exc:
-            raise CloudVaultError(f"Connection error: {exc}") from exc
-
-        if resp.status_code >= 400:
-            detail = "unknown error"
-            try:
-                body = resp.json()
-                detail = (
-                    body.get("detail", resp.text)
-                    if isinstance(body, dict)
-                    else resp.text
-                )
-            except ValueError, AttributeError:
-                detail = resp.text
-            msg = f"HTTP {resp.status_code}: {detail}"
+        except httpx.HTTPError, httpx.InvalidURL:
+            msg = "Connection failed"
+            raise CloudVaultError(msg) from None
+        if not resp.is_success:
+            msg = f"HTTP {resp.status_code}"
             raise CloudVaultError(msg)
-
         if resp.status_code == 204:
             return None
-        return resp.json()
+        try:
+            return resp.json()
+        except ValueError:
+            msg = "Invalid API response"
+            raise CloudVaultError(msg) from None

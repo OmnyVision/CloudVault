@@ -36,7 +36,7 @@ class UsersRepository:
             policies=policies or [],
         )
         self._session.add(user)
-        await self._session.commit()
+        await self._session.flush()
         await self._session.refresh(user)
         return user
 
@@ -66,11 +66,11 @@ class UsersRepository:
             user.is_active = is_active
         if policies is not None:
             user.policies = policies
-        await self._session.commit()
+        await self._session.flush()
         await self._session.refresh(user)
         return user
 
     async def delete_user(self, user: User) -> None:
         """Удаление пользователя."""
         await self._session.delete(user)
-        await self._session.commit()
+        await self._session.flush()

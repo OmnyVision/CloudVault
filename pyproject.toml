@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cloudvault = "app.cli.main:app"
+cloudvault = "app.cli.main:main"
 
 
 [tool.ruff.format]
@@ -128,8 +128,11 @@ reportCallInDefaultInitializer = "none"
 
 [dependency-groups]
 dev = [
+    "basedpyright==1.40.3",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-randomly>=4,<5",
+    "ruff==0.17.8",
 ]
 
 [tool.pytest.ini_options]

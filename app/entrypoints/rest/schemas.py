@@ -1,13 +1,25 @@
 from datetime import datetime
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+
+def validate_password(value: str) -> str:
+    if not value or len(value.encode()) > MAX_PASSWORD_BYTES:
+        msg = "Password must be 1 to 72 bytes"
+        raise ValueError(msg)
+    return value
+
+
+MAX_PASSWORD_BYTES = 72
+Password = Annotated[str, AfterValidator(validate_password)]
 
 
 class LoginRequest(BaseModel):
     """Request model for user login."""
 
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=100)
+    password: Password
 
 
 class AppRoleLoginRequest(BaseModel):
@@ -21,7 +33,7 @@ class TokenResponse(BaseModel):
     """Response model for a successful login."""
 
     access_token: str
-    token_type: str = "bearer"
+    token_type: Literal["bearer"] = Field(default="bearer")
     expires_in: int
 
 
@@ -48,29 +60,31 @@ class PolicyRule(BaseModel):
 class PolicyCreateRequest(BaseModel):
     """Request model for creating a policy."""
 
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     rules: list[PolicyRule]
 
 
 class PolicyResponse(BaseModel):
     """Response model for a policy."""
 
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     rules: list[PolicyRule]
 
 
 class AppRoleCreateRequest(BaseModel):
     """Request model for creating an AppRole."""
 
-    name: str
-    token_ttl: int = Field(default=1800, description="Token TTL in seconds")
+    name: str = Field(min_length=1, max_length=100)
+    token_ttl: int = Field(
+        default=1800, gt=0, le=2147483647, description="Token TTL in seconds"
+    )
     policies: list[str] = Field(default_factory=list)
 
 
 class AppRoleCreateResponse(BaseModel):
     """Response model for AppRole creation (secret_id returned once)."""
 
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     role_id: str
     secret_id: str
     token_ttl: int
@@ -80,7 +94,7 @@ class AppRoleCreateResponse(BaseModel):
 class AppRoleResponse(BaseModel):
     """Response model for an AppRole (no secret_id)."""
 
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     role_id: str
     token_ttl: int
     policies: list[str]
@@ -89,8 +103,8 @@ class AppRoleResponse(BaseModel):
 class UserCreateRequest(BaseModel):
     """Request model for admin user creation."""
 
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=100)
+    password: Password
     is_admin: bool = False
     policies: list[str] = Field(default_factory=list)
 
@@ -107,7 +121,7 @@ class UserResponse(BaseModel):
     """Response model for a user."""
 
     id: int
-    username: str
+    username: str = Field(min_length=1, max_length=100)
     is_active: bool
     is_admin: bool
     policies: list[str]
@@ -119,8 +133,10 @@ class UserResponse(BaseModel):
 class SecretWriteRequest(BaseModel):
     """Request model for writing a secret."""
 
-    data: dict
-    ttl: int | None = Field(default=None, description="Time-to-live in seconds")
+    data: dict[str, Any]
+    ttl: int | None = Field(
+        default=None, gt=0, le=2147483647, description="Time-to-live in seconds"
+    )
 
 
 class SecretMetadata(BaseModel):
@@ -135,7 +151,7 @@ class SecretMetadata(BaseModel):
 class SecretReadResponse(BaseModel):
     """Response model for reading a secret."""
 
-    data: dict
+    data: dict[str, Any]
     metadata: SecretMetadata
 
 
@@ -200,6 +216,7 @@ class AuditLogResponse(BaseModel):
 
     id: int
     user_id: int | None = None
+    actor_name: str | None = None
     app_role_id: int | None = None
     action: str
     path: str | None = None

@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,13 +17,15 @@ from app.entrypoints.rest.schemas import (
 from app.models.identity import Identity
 
 router = APIRouter(tags=["users"])
+DbDep = Annotated[AsyncSession, Depends(get_db)]
+RequireAdminDep = Annotated[Identity, Depends(require_admin)]
 
 
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     request: UserCreateRequest,
-    db: AsyncSession = Depends(get_db),
-    identity: Identity = Depends(require_admin),
+    db: DbDep,
+    identity: RequireAdminDep,
 ) -> UserResponse:
     """Create a user (admin only)."""
     try:
@@ -44,8 +48,8 @@ async def create_user(
 
 @router.get("", response_model=list[UserResponse])
 async def list_users(
-    db: AsyncSession = Depends(get_db),
-    identity: Identity = Depends(require_admin),
+    db: DbDep,
+    _identity: RequireAdminDep,
 ) -> list[UserResponse]:
     """List all users (admin only)."""
     users = await get_users_service(db).list_users()
@@ -55,8 +59,8 @@ async def list_users(
 @router.get("/{username}", response_model=UserResponse)
 async def get_user(
     username: str,
-    db: AsyncSession = Depends(get_db),
-    identity: Identity = Depends(require_admin),
+    db: DbDep,
+    _identity: RequireAdminDep,
 ) -> UserResponse:
     """Get a user by username (admin only)."""
     user = await get_users_service(db).get_user(username)
@@ -71,8 +75,8 @@ async def get_user(
 async def update_user(
     username: str,
     request: UserUpdateRequest,
-    db: AsyncSession = Depends(get_db),
-    identity: Identity = Depends(require_admin),
+    db: DbDep,
+    identity: RequireAdminDep,
 ) -> UserResponse:
     """Update a user's admin flag, active flag or policies (admin only)."""
     user = await get_users_service(db).update_user(
@@ -95,8 +99,8 @@ async def update_user(
 @router.delete("/{username}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(
     username: str,
-    db: AsyncSession = Depends(get_db),
-    identity: Identity = Depends(require_admin),
+    db: DbDep,
+    identity: RequireAdminDep,
 ) -> None:
     """Delete a user by username (admin only)."""
     deleted = await get_users_service(db).delete_user(username)

@@ -1,4 +1,4 @@
-"""vault evolution
+"""vault evolution.
 
 Revision ID: d3f5a7b9c1e2
 Revises: 9b0e89ea0e6c
@@ -6,10 +6,13 @@ Create Date: 2026-10-26 00:00:00.000000
 
 """
 
-from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from alembic import op
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 # revision identifiers, used by Alembic.
 revision: str = "d3f5a7b9c1e2"
@@ -68,9 +71,11 @@ def upgrade() -> None:
     op.execute(
         sa.text(
             """
-            INSERT INTO secret_versions (secret_id, version, encrypted_value, created_at)
+            INSERT INTO secret_versions
+                (secret_id, version, encrypted_value, created_at)
             SELECT s.id,
-                   COALESCE((SELECT MAX(version) FROM secret_versions sv WHERE sv.secret_id = s.id), 0) + 1,
+                   COALESCE((SELECT MAX(version) FROM secret_versions sv
+                   WHERE sv.secret_id = s.id), 0) + 1,
                    s.encrypted_value,
                    COALESCE(s.updated_at, s.created_at)
             FROM secrets s
@@ -81,7 +86,8 @@ def upgrade() -> None:
         sa.text(
             """
             UPDATE secrets
-            SET current_version = (SELECT MAX(version) FROM secret_versions sv WHERE sv.secret_id = secrets.id),
+            SET current_version = (SELECT MAX(version) FROM secret_versions sv
+                   WHERE sv.secret_id = secrets.id),
                 is_deleted = false
             """
         )
@@ -101,7 +107,8 @@ def upgrade() -> None:
             DELETE FROM secret_versions
             WHERE secret_id IN (
                 SELECT id FROM secrets
-                WHERE path IN (SELECT path FROM secrets GROUP BY path HAVING COUNT(*) > 1)
+                WHERE path IN (SELECT path FROM secrets GROUP BY path
+                               HAVING COUNT(*) > 1)
                   AND id NOT IN (SELECT MAX(id) FROM secrets GROUP BY path)
             )
             """
@@ -111,7 +118,8 @@ def upgrade() -> None:
         sa.text(
             """
             DELETE FROM secrets
-            WHERE path IN (SELECT path FROM secrets GROUP BY path HAVING COUNT(*) > 1)
+            WHERE path IN (SELECT path FROM secrets GROUP BY path
+                               HAVING COUNT(*) > 1)
               AND id NOT IN (SELECT MAX(id) FROM secrets GROUP BY path)
             """
         )
@@ -141,7 +149,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Best-effort downgrade (lossy: old per-user policies and encrypted_value are not restored)."""
+    """Downgrade loses per-user policies and encrypted values."""
     op.drop_constraint(
         "fk__audit_logs__app_role_id__app_roles", "audit_logs", type_="foreignkey"
     )

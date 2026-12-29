@@ -1,12 +1,14 @@
 import json
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any
 
 CONFIG_DIR = Path.home() / ".cloudvault"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 
-def load() -> dict:
+def load() -> dict[str, Any]:
     """Load the local config file (if any)."""
     if CONFIG_FILE.exists():
         try:
@@ -16,14 +18,14 @@ def load() -> dict:
     return {}
 
 
-def save(data: dict) -> None:
+def save(data: dict[str, Any]) -> None:
     """Persist the local config file with restrictive permissions."""
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(data, indent=2))
-    try:
-        CONFIG_FILE.chmod(0o600)
-    except OSError:
-        pass
+    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    CONFIG_DIR.chmod(0o700)
+    with NamedTemporaryFile(dir=CONFIG_DIR, mode="w", delete_on_close=False) as tmp:
+        json.dump(data, tmp, indent=2)
+        tmp.close()
+        Path(tmp.name).replace(CONFIG_FILE)
 
 
 def get_addr() -> str:
