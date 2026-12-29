@@ -1,5 +1,5 @@
 import hmac
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ RequireAdminDep = Annotated[Identity, Depends(require_admin)]
 
 
 @router.get("/health")
-async def health() -> dict[str, Any]:
+async def health() -> dict[str, object]:
     """Health check including seal state."""
     return {
         "status": "healthy",
@@ -51,7 +51,7 @@ async def init(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
-    return InitResponse(**result)
+    return InitResponse.model_validate(result)
 
 
 @router.post("/unseal")
@@ -59,7 +59,7 @@ async def unseal(
     request: UnsealRequest,
     db: DbDep,
     _: UnsealLimiterDep,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Unseal the vault with the master key."""
     try:
         return await get_seal_service(db).unseal(request.key)
@@ -73,6 +73,6 @@ async def unseal(
 async def seal(
     db: DbDep,
     _identity: RequireAdminDep,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Seal the vault (admin only)."""
     return await get_seal_service(db).seal()

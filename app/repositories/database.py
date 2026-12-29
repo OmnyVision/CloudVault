@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.config.config import database_config
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
 
 class DatabaseClient:
@@ -18,7 +18,7 @@ class DatabaseClient:
         self.factory: async_sessionmaker[AsyncSession] | None = None
 
     @asynccontextmanager
-    async def get_session(self) -> AsyncIterator[AsyncSession]:
+    async def get_session(self) -> AsyncGenerator[AsyncSession]:
         """Roll back incomplete transactions and release connections on exit."""
         if self.factory is None:
             if not database_config.PG_DSN:

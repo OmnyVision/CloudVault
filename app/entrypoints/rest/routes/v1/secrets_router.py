@@ -1,4 +1,4 @@
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 
@@ -62,7 +62,7 @@ async def read_secret(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
 
-    return SecretReadResponse(**result)
+    return SecretReadResponse.model_validate(result)
 
 
 @router.delete("/data/{path:path}", status_code=status.HTTP_204_NO_CONTENT)
@@ -90,7 +90,7 @@ async def undelete_secret(
     identity: CurrentIdentityDep,
     secret_service: SecretServiceDep,
     version: Annotated[int | None, Query()] = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Restore a soft-deleted secret version."""
     try:
         await secret_service.undelete_secret(path, identity, version)
@@ -124,7 +124,7 @@ async def list_versions(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
 
-    return SecretVersionsResponse(**result)
+    return SecretVersionsResponse.model_validate(result)
 
 
 @router.get("/list", response_model=SecretEntriesResponse)

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -133,7 +133,7 @@ class UserResponse(BaseModel):
 class SecretWriteRequest(BaseModel):
     """Request model for writing a secret."""
 
-    data: dict[str, Any]
+    data: dict[str, object]
     ttl: int | None = Field(
         default=None, gt=0, le=2147483647, description="Time-to-live in seconds"
     )
@@ -151,7 +151,7 @@ class SecretMetadata(BaseModel):
 class SecretReadResponse(BaseModel):
     """Response model for reading a secret."""
 
-    data: dict[str, Any]
+    data: dict[str, object]
     metadata: SecretMetadata
 
 

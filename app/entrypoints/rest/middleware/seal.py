@@ -1,5 +1,5 @@
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from asyncpg import PostgresError
 from fastapi.responses import JSONResponse
@@ -33,6 +33,7 @@ class SealMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.lock = asyncio.Lock()
 
+    @override
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
@@ -48,7 +49,7 @@ class SealMiddleware(BaseHTTPMiddleware):
                     if not seal_state.loaded or path == "/sys/health":
                         async with database_client.get_session() as db:
                             if seal_state.loaded:
-                                await db.execute(select(1))
+                                _ = await db.execute(select(1))
                             else:
                                 await SealService(
                                     SystemStateRepository(db)

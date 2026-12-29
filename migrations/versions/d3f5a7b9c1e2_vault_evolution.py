@@ -24,7 +24,7 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     """Upgrade schema to the Vault-like model."""
     # New tables
-    op.create_table(
+    _ = op.create_table(
         "system_state",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("sealed", sa.Boolean(), nullable=True),
@@ -33,7 +33,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), nullable=True),
         sa.PrimaryKeyConstraint("id", name=op.f("pk__system_state")),
     )
-    op.create_table(
+    _ = op.create_table(
         "app_roles",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=100), nullable=False),
@@ -53,7 +53,7 @@ def upgrade() -> None:
 
     # Replace the old per-user policies table with a named-policy table
     op.drop_table("policies")
-    op.create_table(
+    _ = op.create_table(
         "policies",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(length=100), nullable=False),
@@ -175,7 +175,7 @@ def downgrade() -> None:
     op.drop_column("secrets", "is_deleted")
 
     op.drop_table("policies")
-    op.create_table(
+    _ = op.create_table(
         "policies",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("user_id", sa.Integer(), nullable=True),

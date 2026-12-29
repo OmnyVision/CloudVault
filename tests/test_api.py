@@ -1,10 +1,11 @@
 import asyncio
 import os
 import secrets
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from app.entrypoints.rest.schemas import SecretEntriesResponse
 from tests.conftest import validate_target
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ def test_refuse_unsafe_target(dsn: str) -> None:
 
 async def test_health_and_parallel_init(client: AsyncClient) -> None:
     check(
-        (await client.get("/sys/health")).json(),
+        cast("object", (await client.get("/sys/health")).json()),
         {"initialized": False, "sealed": True, "status": "healthy"},
     )
     status(await client.get("/secret/list"), 503)
@@ -58,7 +59,10 @@ async def test_health_and_parallel_init(client: AsyncClient) -> None:
 
 
 async def test_approle_delete(root: AsyncClient) -> None:
-    role = (await root.post("/sys/approle", json={"name": "worker"})).json()
+    role = cast(
+        "dict[str,str]",
+        (await root.post("/sys/approle", json={"name": "worker"})).json(),
+    )
     path = "/auth/approle/login"
     credentials = {key: role[key] for key in ("role_id", "secret_id")}
     token = bearer(await root.post(path, json=credentials))
@@ -67,7 +71,11 @@ async def test_approle_delete(root: AsyncClient) -> None:
     status(await root.post(path, json=credentials), 401)
     status(await root.get("/secret/list", headers=token), 401)
     logs = await root.get("/sys/audit")
-    entry = next(row for row in logs.json() if row["action"] == "approle_login")
+    entry = next(
+        row
+        for row in cast("list[dict[str,object]]", logs.json())
+        if row["action"] == "approle_login"
+    )
     check(entry["actor_name"], "worker")
     check(bool(entry["app_role_id"]), expected=True)
     check(role["secret_id"] in logs.text, expected=False)
@@ -101,10 +109,15 @@ async def test_named_policies(root: AsyncClient) -> None:
     ]
     policies = "/sys/policies"
     status(await root.post(policies, json={"name": "reader", "rules": rules}), 201)
-    check((await root.get(policies)).json()[0]["name"], "reader")
-    role = (
-        await root.post("/sys/approle", json={"name": "reader", "policies": ["reader"]})
-    ).json()
+    check(cast("object", (await root.get(policies)).json()[0]["name"]), "reader")
+    role = cast(
+        "dict[str,str]",
+        (
+            await root.post(
+                "/sys/approle", json={"name": "reader", "policies": ["reader"]}
+            )
+        ).json(),
+    )
     token = bearer(await root.post("/auth/approle/login", json=role))
     body = {"data": {"payload": secrets.token_hex()}}
     for name in ("team/one", "team2/private", "foreign/two"):
@@ -117,11 +130,13 @@ async def test_named_policies(root: AsyncClient) -> None:
     status(await root.delete(path, headers=token), 403)
     status(await root.get("/secret/metadata/foreign", headers=token), 403)
     check(
-        (await root.get("/secret/metadata/team", headers=token)).json(),
+        cast("object", (await root.get("/secret/metadata/team", headers=token)).json()),
         {"keys": ["one"]},
     )
-    items = (await root.get("/secret/list", headers=token)).json()["items"]
-    check([i["path"] for i in items], ["team/one"])
+    items = SecretEntriesResponse.model_validate_json(
+        (await root.get("/secret/list", headers=token)).content
+    ).items
+    check([i.path for i in items], ["team/one"])
     status(await root.put(policies + "/reader", json={"rules": []}), 200)
     status(await root.get(path, headers=token), 403)
     status(await root.delete(policies + "/reader"), 204)
@@ -138,9 +153,12 @@ async def test_versions(root: AsyncClient) -> None:
     )
     check(sorted(r.json()["version"] for r in replies), list(range(1, len(values) + 1)))
     for value, reply in zip(values, replies, strict=True):
-        version = reply.json()["version"]
+        version = cast("int", reply.json()["version"])
         check(
-            (await root.get(path, params={"version": version})).json()["data"],
+            cast(
+                "object",
+                (await root.get(path, params={"version": version})).json()["data"],
+            ),
             {"v": value},
         )
     status(await root.delete(path), 204)
@@ -149,22 +167,31 @@ async def test_versions(root: AsyncClient) -> None:
     status(await root.post("/secret/undelete/item"), 200)
     status(await root.get(path), 200)
     check(
-        len((await root.get("/secret/versions/item")).json()["versions"]), len(values)
+        len(
+            cast(
+                "list[object]",
+                (await root.get("/secret/versions/item")).json()["versions"],
+            )
+        ),
+        len(values),
     )
 
 
 async def test_expiry(root: AsyncClient) -> None:
-    role = (
-        await root.post("/sys/approle", json={"name": "short", "token_ttl": 1})
-    ).json()
+    role = cast(
+        "dict[str,str]",
+        (
+            await root.post("/sys/approle", json={"name": "short", "token_ttl": 1})
+        ).json(),
+    )
     token = bearer(await root.post("/auth/approle/login", json=role))
     path = "/secret/data/a/b"
     status(await root.post(path, json={"data": {}, "ttl": 1}), 201)
     await asyncio.sleep(1.1)
     status(await root.get("/secret/list", headers=token), 401)
     status(await root.get(path), 404)
-    check((await root.get("/secret/metadata/a")).json()["keys"], [])
-    check((await root.get("/secret/list")).json()["items"], [])
+    check(cast("object", (await root.get("/secret/metadata/a")).json()["keys"]), [])
+    check(cast("object", (await root.get("/secret/list")).json()["items"]), [])
 
 
 async def test_errors(root: AsyncClient) -> None:

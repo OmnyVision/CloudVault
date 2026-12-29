@@ -34,7 +34,7 @@ class RateLimiter:
             self._next_cleanup = now + self._window_seconds
         dq = self._hits[key]
         while dq and dq[0] <= now - self._window_seconds:
-            dq.popleft()
+            _ = dq.popleft()
         if len(dq) >= self._max_requests:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,

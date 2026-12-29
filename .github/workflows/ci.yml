@@ -30,7 +30,7 @@ jobs:
           uv pip check
           uv run --locked ruff format --check
           uv run --locked ruff check
-          uv run --locked basedpyright --level error
+          uv run --locked basedpyright --warnings
           uvx --from actionlint-py==1.7.12.25 actionlint
 
   tests:

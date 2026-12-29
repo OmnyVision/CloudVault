@@ -1,4 +1,5 @@
-from typing import Any
+from collections.abc import Mapping
+from typing import cast
 
 import httpx
 
@@ -15,8 +16,8 @@ class Client:
         self.addr = addr.rstrip("/")
         self.token = token
 
-    def _headers(self) -> dict[str, Any]:
-        headers: dict[str, Any] = {}
+    def _headers(self) -> dict[str, str]:
+        headers: dict[str, str] = {}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
@@ -25,10 +26,10 @@ class Client:
         self,
         method: str,
         path: str,
-        json: dict[str, Any] | None = None,
-        params: dict[str, Any] | None = None,
-        headers: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | list[object] | None:
+        json: Mapping[str, object] | None = None,
+        params: Mapping[str, str | int] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> object:
         """Perform a request and return parsed JSON (or None for 204)."""
         merged_headers = self._headers()
         if headers:
@@ -50,7 +51,7 @@ class Client:
         if resp.status_code == 204:
             return None
         try:
-            return resp.json()
+            return cast("object", resp.json())
         except ValueError:
             msg = "Invalid API response"
             raise CloudVaultError(msg) from None

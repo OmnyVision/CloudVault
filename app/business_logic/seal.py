@@ -1,6 +1,6 @@
 import hashlib
 import secrets
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cryptography.fernet import Fernet
 
@@ -44,7 +44,7 @@ class SealService:
         """Bind service dependencies."""
         self._repo = system_state_repo
 
-    async def init(self) -> dict[str, Any]:
+    async def init(self) -> dict[str, object]:
         """Generate a master key and root token once."""
         await self._repo.lock_init()
         if await self._repo.get() is not None:
@@ -68,7 +68,7 @@ class SealService:
 
         return {"keys": [master_key.decode()], "root_token": root_token}
 
-    async def unseal(self, key: str) -> dict[str, Any]:
+    async def unseal(self, key: str) -> dict[str, object]:
         """Unseal the vault with the master key."""
         if not seal_state.initialized:
             msg = "Vault is not initialized"
@@ -85,7 +85,7 @@ class SealService:
         seal_state.master_key = key.encode()
         return {"sealed": False, "message": "Vault unsealed"}
 
-    async def seal(self) -> dict[str, Any]:
+    async def seal(self) -> dict[str, object]:
         """Seal the vault, dropping the master key from memory."""
         seal_state.sealed = True
         seal_state.master_key = None

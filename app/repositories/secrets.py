@@ -19,7 +19,7 @@ class SecretRepository:
 
     async def lock_path(self, path: str) -> None:
         """Serialize mutations even before the first row exists."""
-        await self._session.execute(
+        _ = await self._session.execute(
             select(func.pg_advisory_xact_lock(func.hashtext(path)))
         )
 

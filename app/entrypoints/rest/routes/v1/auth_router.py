@@ -1,4 +1,4 @@
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +59,6 @@ async def approle_login(
 
 
 @router.post("/logout")
-async def logout() -> dict[str, Any]:
+async def logout() -> dict[str, object]:
     """Logout endpoint (client should discard the token)."""
     return {"detail": "Successfully logged out"}

@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -53,7 +52,7 @@ class Policy(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
-    rules: Mapped[list[dict[str, Any]]] = mapped_column(
+    rules: Mapped[list[dict[str, object]]] = mapped_column(
         JSON, default=list, nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -82,7 +81,7 @@ class Secret(Base):
 
 class SecretVersion(Base):
     __tablename__ = "secret_versions"
-    __table_args__ = (
+    __table_args__: tuple[UniqueConstraint] = (
         UniqueConstraint(
             "secret_id", "version", name="uq__secret_versions__secret_id_version"
         ),

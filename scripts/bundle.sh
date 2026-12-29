@@ -36,6 +36,7 @@ tar -xzf "$out/cloudvault-$tag-compose.tar.gz" -C "$tmp/run"
   "$root/.venv/bin/python" "$root/scripts/smoke.py" "$addr" "$tmp/state"
   docker compose -p "$project" restart backend
   docker compose -p "$project" up -d --wait --wait-timeout 150
+  addr=$(docker compose -p "$project" port backend 8000)
   "$root/.venv/bin/python" "$root/scripts/smoke.py" "$addr" "$tmp/state"
 )
 (cd "$out" && sha256sum ./*.whl ./*.tar.gz | sed 's|  \./|  |' > SHA256SUMS.txt)

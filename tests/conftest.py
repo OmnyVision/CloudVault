@@ -49,11 +49,11 @@ async def database(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("APP_PG_DSN", target)
     try:
-        await admin.execute("CREATE DATABASE " + name)
+        _ = await admin.execute("CREATE DATABASE " + name)
         try:
             yield target
         finally:
-            await admin.execute("DROP DATABASE " + name + " WITH (FORCE)")
+            _ = await admin.execute("DROP DATABASE " + name + " WITH (FORCE)")
     finally:
         await admin.close()
 
@@ -89,6 +89,6 @@ async def root(client: AsyncClient) -> AsyncClient:
     response = await client.post(
         "/sys/init", headers={"X-Init-Token": os.environ["APP_INIT_TOKEN"]}
     )
-    response.raise_for_status()
+    _ = response.raise_for_status()
     client.headers["Authorization"] = "Bearer " + response.json()["root_token"]
     return client

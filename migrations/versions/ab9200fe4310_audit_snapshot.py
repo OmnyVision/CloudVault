@@ -11,12 +11,12 @@ def upgrade() -> None:
     op.add_column("audit_logs", sa.Column("actor_name", sa.String(100)))
     op.alter_column("audit_logs", "path", type_=sa.Text())
     op.execute(
-        "UPDATE audit_logs a SET actor_name=r.name FROM app_roles r "
-        "WHERE a.app_role_id=r.id"
+        """UPDATE audit_logs a SET actor_name=r.name FROM app_roles r
+         WHERE a.app_role_id=r.id"""
     )
     op.execute(
-        "UPDATE audit_logs a SET actor_name=u.username FROM users u "
-        "WHERE a.user_id=u.id"
+        """UPDATE audit_logs a SET actor_name=u.username FROM users u
+         WHERE a.user_id=u.id"""
     )
     op.drop_constraint("fk__audit_logs__app_role_id__app_roles", "audit_logs")
     op.drop_constraint("fk__audit_logs__user_id__users", "audit_logs")

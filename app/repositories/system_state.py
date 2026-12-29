@@ -17,7 +17,9 @@ class SystemStateRepository:
 
     async def lock_init(self) -> None:
         """Serialize initialization across connections."""
-        await self._session.execute(text("LOCK TABLE system_state IN EXCLUSIVE MODE"))
+        _ = await self._session.execute(
+            text("LOCK TABLE system_state IN EXCLUSIVE MODE")
+        )
 
     async def get(self) -> SystemState | None:
         """Fetch the single system state row (if any)."""

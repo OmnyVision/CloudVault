@@ -7,6 +7,7 @@ import tarfile
 import tomllib
 import zipfile
 from pathlib import Path
+from typing import cast
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
 TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER})(?:-(alpha|beta|rc)\.({NUMBER}))?")
@@ -25,10 +26,13 @@ def package_version(tag: str) -> str:
 
 
 def project_tag() -> str:
-    project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+    project = cast(
+        "dict[str,str]", tomllib.loads(Path("pyproject.toml").read_text())["project"]
+    )
     version = project["version"]
     lock = tomllib.loads(Path("uv.lock").read_text())
-    locked = [p["version"] for p in lock["package"] if p["name"] == project["name"]]
+    packages = cast("list[dict[str,str]]", lock["package"])
+    locked = [p["version"] for p in packages if p["name"] == project["name"]]
     if locked != [version] or project["name"] != "cloudvoult":
         msg = "Project and lock disagree"
         raise ValueError(msg)
@@ -113,7 +117,7 @@ def verify(folder: Path, tag: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
-        sys.stdout.write(project_tag() + "\n")
+        _ = sys.stdout.write(project_tag() + "\n")
     else:
         validate(sys.argv[1])
         if sys.argv[2:]:

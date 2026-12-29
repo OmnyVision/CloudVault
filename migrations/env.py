@@ -7,8 +7,7 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.repositories.entities import tables  # noqa: F401 - register models for autogenerate
-from app.repositories.entities.base import Base
+from app.repositories.entities.tables import User
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
@@ -24,7 +23,7 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-target_metadata = Base.metadata
+target_metadata = User.metadata
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

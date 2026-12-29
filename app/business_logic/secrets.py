@@ -1,5 +1,5 @@
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from app.business_logic.encryption import SecretEncryption
 from app.repositories.entities.tables import Secret, utc_now
@@ -39,7 +39,7 @@ class SecretService:
     async def write_secret(
         self,
         path: str,
-        data: dict[str, Any],
+        data: dict[str, object],
         identity: Identity,
         ttl: int | None = None,
     ) -> tuple[Secret, int]:
@@ -55,7 +55,7 @@ class SecretService:
 
         if secret:
             version = (secret.current_version or 0) + 1
-            await self._secret_repo.add_version(secret.id, version, encrypted)
+            _ = await self._secret_repo.add_version(secret.id, version, encrypted)
             secret.current_version = version
             secret.updated_at = utc_now()
             secret.expires_at = expires_at
@@ -64,7 +64,7 @@ class SecretService:
         else:
             version = 1
             secret = await self._secret_repo.create(path, version, expires_at)
-            await self._secret_repo.add_version(secret.id, version, encrypted)
+            _ = await self._secret_repo.add_version(secret.id, version, encrypted)
             action = "secret_create"
 
         await self._audit_service.log(identity, action, policy_path, status_code=201)
@@ -75,7 +75,7 @@ class SecretService:
         path: str,
         identity: Identity,
         version: int | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         """Read and decrypt a secret (latest or specific version)."""
         policy_path = f"secret/data/{path}"
         await self._require_permission(identity, policy_path, "read")
@@ -112,7 +112,7 @@ class SecretService:
             },
         }
 
-    async def list_versions(self, path: str, identity: Identity) -> dict[str, Any]:
+    async def list_versions(self, path: str, identity: Identity) -> dict[str, object]:
         """List all versions of a secret with their metadata."""
         policy_path = f"secret/data/{path}"
         await self._require_permission(identity, policy_path, "read")
@@ -143,11 +143,11 @@ class SecretService:
 
     async def list_secret_entries(
         self, prefix: str, identity: Identity
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, object]]:
         """List secrets (with metadata) readable by the identity, filtered by prefix."""
         secrets = await self._secret_repo.list_all()
 
-        entries: list[dict[str, Any]] = []
+        entries: list[dict[str, object]] = []
         for secret in secrets:
             if prefix and not secret.path.startswith(prefix):
                 continue

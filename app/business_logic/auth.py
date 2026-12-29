@@ -1,6 +1,6 @@
 import hmac
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import bcrypt
 from jose import jwt
@@ -121,7 +121,7 @@ class AuthService:
     def create_token(identity: Identity, ttl_seconds: int) -> str:
         """Create a JWT access token with identity claims."""
         expire = datetime.now(UTC) + timedelta(seconds=ttl_seconds)
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "sub": identity.subject,
             "kind": identity.kind,
             "policies": identity.policies,

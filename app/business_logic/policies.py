@@ -1,5 +1,5 @@
 from fnmatch import fnmatch
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from app.repositories.entities.tables import Policy
 
@@ -30,12 +30,17 @@ class PolicyService:
             for rule in policy.rules or []:
                 rule_path = rule.get("path")
                 capabilities = rule.get("capabilities") or []
-                if rule_path and fnmatch(path, rule_path) and action in capabilities:
+                if (
+                    isinstance(rule_path, str)
+                    and isinstance(capabilities, list)
+                    and fnmatch(path, rule_path)
+                    and action in capabilities
+                ):
                     return True
 
         return False
 
-    async def create_policy(self, name: str, rules: list[dict[str, Any]]) -> Policy:
+    async def create_policy(self, name: str, rules: list[dict[str, object]]) -> Policy:
         """Create a new named policy."""
         return await self._repo.add(Policy(name=name, rules=rules))
 
@@ -44,7 +49,7 @@ class PolicyService:
         return await self._repo.get_by_name(name)
 
     async def update_policy(
-        self, name: str, rules: list[dict[str, Any]]
+        self, name: str, rules: list[dict[str, object]]
     ) -> Policy | None:
         """Update the rules of an existing named policy."""
         policy = await self._repo.get_by_name(name)

@@ -2,30 +2,31 @@ import json
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+
+from pydantic import TypeAdapter, ValidationError
 
 CONFIG_DIR = Path.home() / ".cloudvault"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 
-def load() -> dict[str, Any]:
+def load() -> dict[str, str]:
     """Load the local config file (if any)."""
     if CONFIG_FILE.exists():
         try:
-            return json.loads(CONFIG_FILE.read_text())
-        except json.JSONDecodeError, OSError:
+            return TypeAdapter(dict[str, str]).validate_json(CONFIG_FILE.read_bytes())
+        except ValidationError, OSError:
             return {}
     return {}
 
 
-def save(data: dict[str, Any]) -> None:
+def save(data: dict[str, str]) -> None:
     """Persist the local config file with restrictive permissions."""
     CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     CONFIG_DIR.chmod(0o700)
     with NamedTemporaryFile(dir=CONFIG_DIR, mode="w", delete_on_close=False) as tmp:
         json.dump(data, tmp, indent=2)
         tmp.close()
-        Path(tmp.name).replace(CONFIG_FILE)
+        _ = Path(tmp.name).replace(CONFIG_FILE)
 
 
 def get_addr() -> str:
@@ -52,5 +53,5 @@ def set_token(token: str) -> None:
 def clear_token() -> None:
     """Remove the stored auth token."""
     data = load()
-    data.pop("token", None)
+    _ = data.pop("token", None)
     save(data)
